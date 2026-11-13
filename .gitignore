@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+# Data and models (large)
+data/
+checkpoints/
+*.pt
+*.pth
+*.onnx
+*.safetensors
+# Node
+node_modules/
+dist/
+.next/
+# Secrets / OS
+.env
+.DS_Store

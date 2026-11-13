@@ -1,0 +1,9 @@
+model: facebook/convnextv2-tiny-1k-224
+image_size: 224
+seed: 42
+epochs: 10
+batch_size: 32
+learning_rate: 5.0e-5
+fp16: true
+horizontal_flip: false   # flip breaks *_inverted labels
+best_metric: macro_f1

@@ -1,0 +1,19 @@
+torch
+torchvision
+transformers
+datasets
+evaluate
+accelerate
+scikit-learn
+matplotlib
+numpy
+pandas
+pyyaml
+pillow
+mediapipe
+# optional (export / API)
+fastapi
+uvicorn[standard]
+python-multipart
+onnx
+onnxruntime

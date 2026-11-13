@@ -1,0 +1,22 @@
+{
+  "_note": "DRAFT mapping, to be agreed by the team. Single source of truth for gesture -> sound.",
+  "fist": "low chord",
+  "peace": "bright chord",
+  "mute": "silence",
+  "like": "switch instrument",
+  "rock": "guitar-like sound",
+  "stop": "stop / pause",
+  "call": "TBD",
+  "dislike": "TBD",
+  "four": "TBD",
+  "ok": "TBD",
+  "one": "TBD",
+  "palm": "TBD",
+  "peace_inverted": "TBD",
+  "stop_inverted": "TBD",
+  "three": "TBD",
+  "three2": "TBD",
+  "two_up": "TBD",
+  "two_up_inverted": "TBD",
+  "no_gesture": "silence (no sound)"
+}
