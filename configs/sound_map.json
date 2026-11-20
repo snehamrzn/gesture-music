@@ -1,22 +1,34 @@
 {
-  "_note": "DRAFT mapping, to be agreed by the team. Single source of truth for gesture -> sound.",
-  "fist": "low chord",
-  "peace": "bright chord",
-  "mute": "silence",
-  "like": "switch instrument",
-  "rock": "guitar-like sound",
-  "stop": "stop / pause",
-  "call": "TBD",
-  "dislike": "TBD",
-  "four": "TBD",
-  "ok": "TBD",
-  "one": "TBD",
-  "palm": "TBD",
-  "peace_inverted": "TBD",
-  "stop_inverted": "TBD",
-  "three": "TBD",
-  "three2": "TBD",
-  "two_up": "TBD",
-  "two_up_inverted": "TBD",
-  "no_gesture": "silence (no sound)"
+  "_note": "DRAFT, team to confirm. Piano chords in C major. Dataset has 18 classes (no no_gesture); silence also when MediaPipe finds no hand or confidence is low.",
+  "instrument": "piano",
+  "key": "C",
+  "song": {
+    "title": "Someone Like You (Adele), simplified, played in C",
+    "progression": [
+      "one",
+      "palm",
+      "fist",
+      "four"
+    ]
+  },
+  "gestures": {
+    "one": "C",
+    "palm": "G",
+    "fist": "Am",
+    "four": "F",
+    "two_up": "Dm",
+    "three": "Em",
+    "ok": "Bdim",
+    "like": "octave up",
+    "dislike": "octave down",
+    "rock": "add 7th",
+    "peace": "arpeggio",
+    "stop": "silence",
+    "mute": "silence",
+    "call": "TBD",
+    "peace_inverted": "TBD",
+    "stop_inverted": "TBD",
+    "three2": "TBD",
+    "two_up_inverted": "TBD"
+  }
 }

@@ -18,3 +18,16 @@ dist/
 # Secrets / OS
 .env
 .DS_Store
+
+# Training outputs and large files
+crops/
+*.bin
+*.zip
+*.ckpt
+runs/
+wandb/
+kaggle.json
+
+# Local-only (coursework docs, assistant tooling)
+proposal/
+.claude/
