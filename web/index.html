@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gesture Music</title>
+  <meta name="description" content="Play piano chords with your hands. A hand-gesture model we fine-tuned names the gesture.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap">
+</head>
+<body>
+  <div class="bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
+
+  <header class="nav container">
+    <a class="brand" href="/">gesture music</a>
+    <span class="chip">DPS970 class project</span>
+  </header>
+
+  <section class="hero container">
+    <h1 class="display">Make music<br>with your hands</h1>
+    <p class="lede">Show a gesture to your webcam. A model we fine-tuned names it, and a piano chord plays.</p>
+  </section>
+
+  <main class="container app">
+    <section class="card stage">
+      <div class="video-wrap">
+        <video id="video" playsinline muted></video>
+        <canvas id="overlay"></canvas>
+        <div id="start-card" class="start-card">
+          <button id="start" class="btn btn-primary" type="button">Start camera and sound</button>
+          <p class="hint">Your browser will ask for camera access. Video is processed live and is not saved. Only a small hand crop is sent to the model running on this computer.</p>
+        </div>
+      </div>
+      <p id="status" class="status" role="status">Not started</p>
+      <div class="controls">
+        <label class="field">
+          <span class="k">Mode</span>
+          <select id="mode">
+            <option value="two" selected>Two hands: left = chords, right = effects</option>
+            <option value="one">One hand: any hand, all gestures</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="swap"><span>swap hands</span></label>
+        <button id="test-sound" class="btn btn-ghost" type="button">Test sound</button>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <div class="card hand" id="hand-chord">
+        <div class="hand-head"><span class="k" id="title-chord">Left hand: chords</span><span id="speed" class="muted"></span></div>
+        <div class="hand-body">
+          <div class="ring-wrap"><div class="ring" id="ring-chord" style="--p:0"></div><span class="ring-text" id="pct-chord">-</span></div>
+          <div><div class="gesture" id="g-chord">-</div><div class="muted" id="ct-chord">no hand</div></div>
+        </div>
+      </div>
+
+      <div class="card hand accent-teal" id="hand-fx">
+        <div class="hand-head"><span class="k" id="title-fx">Right hand: effects</span></div>
+        <div class="hand-body">
+          <div class="ring-wrap"><div class="ring" id="ring-fx" style="--p:0"></div><span class="ring-text" id="pct-fx">-</span></div>
+          <div><div class="gesture" id="g-fx">-</div><div class="muted" id="ct-fx">no hand</div></div>
+        </div>
+      </div>
+
+      <div class="card card--accent playing">
+        <span class="k">Playing</span>
+        <div class="chord-row"><div class="chord-circle" id="chord">-</div><div class="muted" id="chord-info">octave 0 · triad</div></div>
+      </div>
+
+      <div class="card">
+        <div class="hand-head">
+          <span class="k">Song mode</span>
+          <label class="check"><input type="checkbox" id="song-toggle"><span>on</span></label>
+        </div>
+        <div id="song-title" class="muted"></div>
+        <ol id="song-steps" class="steps"></ol>
+        <div id="song-msg" class="muted"></div>
+      </div>
+
+      <details class="card" open>
+        <summary class="k">Gesture guide</summary>
+        <h3 class="k sub">Left hand: chords</h3>
+        <ul id="guide-chord" class="guide"></ul>
+        <h3 class="k sub">Right hand: effects</h3>
+        <ul id="guide-fx" class="guide"></ul>
+      </details>
+    </aside>
+  </main>
+
+  <footer class="container foot">
+    Inspired by Eric Wei's <a href="https://github.com/ericwei97-cloud/gesture-synth">Gesture Synth</a>.
+    Gesture model fine-tuned on a sample of <a href="https://github.com/hukenovs/hagrid">HaGRID</a> (Kapitanov et al., WACV 2024, CC BY-SA 4.0).
+    Hand detection by MediaPipe. Sound by Tone.js with Salamander Grand Piano samples (A. Holm, CC BY 3.0).
+    Visual style inspired by the playful minimalism of aave.com; no Aave brand assets are used.
+    Class project for DPS970, not a production instrument.
+  </footer>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
