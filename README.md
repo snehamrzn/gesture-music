@@ -4,7 +4,7 @@ DPS970 final project (Seneca Polytechnic). A webcam app that turns hand gestures
 
 Pipeline: webcam -> MediaPipe hand crop -> our fine-tuned classifier -> sound (Tone.js / Web Audio).
 
-**New here? Read [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md)** for a plain-language explanation of everything we did, the results, and how to run it.
+**New here? Read [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md)** for a detailed explanation of everything we did, the results, and how to run it.
 
 ## Models (fine-tuned on the same split, published on Hugging Face)
 | Model | Test macro F1 | Link |
