@@ -38,7 +38,6 @@ a { color: inherit; }
 
 .nav { display: flex; align-items: center; justify-content: space-between; padding-block: 20px; }
 .brand { font: 600 1.25rem var(--font-display); text-decoration: none; letter-spacing: -.02em; }
-.chip { display: inline-flex; align-items: center; padding: .3rem .85rem; border-radius: var(--radius-pill); background: var(--purple-soft); font-size: .875rem; font-weight: 500; }
 
 .hero { text-align: center; padding-block: clamp(2rem, 5vw, 4.5rem) clamp(1.5rem, 3vw, 3rem); }
 .display { font-size: var(--text-display); line-height: 1.05; font-weight: 500; }

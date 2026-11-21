@@ -1,7 +1,7 @@
 import "./style.css";
 import * as Tone from "tone";
 import { FilesetResolver, HandLandmarker, type HandLandmarkerResult } from "@mediapipe/tasks-vision";
-import { CHORD_DEGREE, Song, Stabilizer, chordNotes, classifyAction, pickRoles, type DetectedHand, type Mode, type Role } from "./music";
+import { CHORD_DEGREE, Song, Stabilizer, chordNotes, classifyAction, effectFromAction, pickRoles, rolesLookSwapped, type DetectedHand, type Effect, type Mode, type Role } from "./music";
 import type { Prediction, SoundMap } from "./types";
 
 const MARGIN = 0.25; // same margin as the training crops
@@ -35,9 +35,9 @@ let player: Player | null = null;
 let song: Song;
 let detector = "?";
 let running = false;
+let swapped = false; // set when the poses show the left/right guess was wrong
 let busy = false;
-let handsVisible = 0;
-const state = { degree: null as number | null, octave: 0, seventh: false, notes: [] as string[] };
+const state = { degree: null as number | null, notes: [] as string[] };
 const roles = {} as Record<Role, { stab: Stabilizer; lastSeen: number }>;
 const rtts: number[] = [];
 const perf = { frames: 0, t0: performance.now(), fps: 0, sentAt: 0 };
@@ -66,6 +66,10 @@ async function makeSound() {
     setStatus("Piano samples could not load; using a simple synth.", true);
   }
 }
+// The effects hand never makes sound by itself. It only changes how the chord hand's chord sounds, live,
+// and only while its gesture is shown. Any other pose (or no hand) means plain sound.
+let fx: Effect = effectFromAction(null);
+
 function stopSound() {
   player?.releaseAll();
   state.notes = [];
@@ -74,44 +78,44 @@ function stopSound() {
 function playChord() {
   if (state.degree == null || !player) return;
   player.releaseAll();
-  state.notes = chordNotes(state.degree, state.octave, state.seventh);
-  player.triggerAttack(state.notes, Tone.now(), 0.8);
+  state.notes = chordNotes(state.degree, fx.octave, fx.seventh);
+  if (fx.mute) return showChord(" · muted by the effects hand");
+  if (fx.arpeggio) state.notes.forEach((n, i) => player!.triggerAttackRelease(n, "4n", Tone.now() + i * 0.13, 0.8));
+  else player.triggerAttack(state.notes, Tone.now(), 0.8);
   showChord();
 }
-function arpeggio() {
-  if (state.degree == null || !player) return;
-  player.releaseAll();
-  chordNotes(state.degree, state.octave, state.seventh).forEach((n, i) => player!.triggerAttackRelease(n, "4n", Tone.now() + i * 0.13, 0.8));
-  showChord(" · arpeggio");
+function setEffect(label: string | null) {
+  fx = effectFromAction(label ? classifyAction(cfg.right_hand[label]) : null);
+  if (roles.chord.lastSeen && state.degree != null) playChord(); // re-voice the chord the chord hand is holding
+  else showChord();
 }
 function showChord(extra = "") {
   const name = Object.keys(CHORD_DEGREE).find((k) => CHORD_DEGREE[k] === state.degree);
   $("chord").textContent = state.notes.length && name ? name : "-";
-  $("chord-info").textContent = `octave ${state.octave >= 0 ? "+" : ""}${state.octave} · ${state.seventh ? "7th chord" : "triad"}${extra}`;
+  $("chord-info").textContent = `octave ${fx.octave >= 0 ? "+" : ""}${fx.octave} · ${fx.seventh ? "7th chord" : "triad"}${fx.arpeggio ? " · arpeggio" : ""}${extra}`;
 }
 
-// ---------- which gesture does what ----------
-function actionMap(role: Role): Record<string, string> {
-  // One-hand mode, or only one hand in view: that hand can do everything (chords and effects).
-  if (mode() === "one" || handsVisible < 2) return { ...cfg.left_hand, ...cfg.right_hand };
-  return role === "chord" ? cfg.left_hand : cfg.right_hand;
-}
+// ---------- which hand does what ----------
 function onGesture(label: string, role: Role) {
-  const map = actionMap(role);
-  const action = classifyAction(map[label]);
-  setStatus(`${role === "chord" ? "Chord hand" : "Effects hand"}: ${label} -> ${map[label] ?? "(nothing assigned)"} · audio ${Tone.getContext().state} · ${Math.round(performance.now() - perf.sentAt)} ms from sending the frame`);
-  if (role === "chord" && $<HTMLInputElement>("song-toggle").checked && song.advance(label)) renderSong(`Nice: ${label}`);
-  if (!action) {
-    if (mode() === "two") setStatus(`"${label}" does nothing on the ${role === "chord" ? "left" : "right"} hand. Check the guide.`, true);
+  if (role === "fx") {
+    setEffect(label);
+    setStatus(`Effects hand: ${label} -> ${cfg.right_hand[label] ?? "plain sound (no effect assigned)"}`);
     return;
   }
-  switch (action.type) {
-    case "chord": state.degree = action.degree; playChord(); break;
-    case "octave": state.octave = Math.max(-1, Math.min(1, state.octave + action.delta)); playChord(); break;
-    case "seventh": state.seventh = !state.seventh; playChord(); break;
-    case "arpeggio": arpeggio(); break;
-    case "reset": state.octave = 0; state.seventh = false; playChord(); break;
-    case "silence": stopSound(); break;
+  const mapped = cfg.left_hand[label];
+  setStatus(`Chord hand: ${label} -> ${mapped ?? "(nothing assigned)"} · audio ${Tone.getContext().state} · ${Math.round(performance.now() - perf.sentAt)} ms from sending the frame`);
+  if ($<HTMLInputElement>("song-toggle").checked && song.advance(label)) renderSong(`Nice: ${label}`);
+  const action = classifyAction(mapped);
+  if (action?.type === "chord") {
+    state.degree = action.degree;
+    playChord();
+  } else {
+    // The chord hand shows a pose that is not a chord: a rest. Stop the sound so no old chord keeps hanging on.
+    state.degree = null;
+    stopSound();
+    setStatus(cfg.right_hand[label]
+      ? `"${label}" is an effects gesture: show it with your right hand while the left hand holds a chord.`
+      : `"${label}" has no chord assigned. Check the guide.`, true);
   }
 }
 
@@ -127,8 +131,8 @@ function renderGuide() {
 }
 function renderTitles() {
   const two = mode() === "two";
-  $("title-chord").textContent = two ? "Left hand: chords" : "Hand: chords";
-  $("title-fx").textContent = two ? "Right hand: effects" : "(second hand unused)";
+  $("title-chord").textContent = two ? "Chord hand (usually left)" : "Hand: chords";
+  $("title-fx").textContent = two ? "Effects hand (usually right, no sound itself)" : "(effects off in one-hand mode)";
 }
 
 // ---------- finding hands and cropping ----------
@@ -142,7 +146,7 @@ function handBox(lms: { x: number; y: number }[]): DetectedHand | null {
 }
 function assignRoles(res: HandLandmarkerResult): Hand[] {
   const hands = res.landmarks.map(handBox).filter((h): h is DetectedHand => h !== null);
-  return pickRoles(hands, mode(), $<HTMLInputElement>("swap").checked);
+  return pickRoles(hands, mode(), swapped);
 }
 async function classify(hands: Hand[]): Promise<Prediction[]> {
   const form = new FormData();
@@ -172,9 +176,14 @@ function drawBoxes(hands: Hand[]) {
     octx.save();
     octx.translate(x1, y0 - 8);
     octx.scale(-1, 1); // the video is mirrored for the user, so flip the text back to read correctly
-    octx.fillText(mode() === "two" ? (h.role === "chord" ? "LEFT" : "RIGHT") : "HAND", 0, 0);
+    octx.fillText(mode() === "two" ? (h.role === "chord" ? "CHORD" : "EFFECT") : "HAND", 0, 0);
     octx.restore();
   }
+}
+/** What a pose does on this hand, in plain words, so you can see why something plays or not. */
+function meaning(role: Role, label: string): string {
+  if (role === "chord") return cfg.left_hand[label] ? `plays ${cfg.left_hand[label]}` : cfg.right_hand[label] ? "effects gesture, not a chord (rest)" : "no chord (rest)";
+  return cfg.right_hand[label] ? `effect: ${cfg.right_hand[label]}` : cfg.left_hand[label] ? "chord gesture, no effect" : "no effect (plain sound)";
 }
 function showHand(role: Role, p: Prediction) {
   const ok = p.confidence >= cfg.min_confidence;
@@ -182,7 +191,7 @@ function showHand(role: Role, p: Prediction) {
   $(`g-${role}`).textContent = ok ? p.label : `${p.label}?`;
   $(`ring-${role}`).style.setProperty("--p", String(pct));
   $(`pct-${role}`).textContent = `${pct}%`;
-  $(`ct-${role}`).textContent = (ok ? "sure" : "too low, ignored") + "  ·  top 3: " + p.top3.map((t) => `${t.label} ${Math.round(t.confidence * 100)}%`).join(", ");
+  $(`ct-${role}`).textContent = (ok ? `→ ${meaning(role, p.label)}` : "too low, ignored") + "  ·  top 3: " + p.top3.map((t) => `${t.label} ${Math.round(t.confidence * 100)}%`).join(", ");
 }
 function hideHand(role: Role) {
   $(`g-${role}`).textContent = "-";
@@ -208,7 +217,6 @@ function loop() {
     showSpeed();
   }
   const hands = assignRoles(landmarker.detectForVideo(video, now));
-  handsVisible = hands.length;
   drawBoxes(hands);
   for (const h of hands) roles[h.role].lastSeen = now;
   for (const role of ["chord", "fx"] as Role[]) {
@@ -218,6 +226,7 @@ function loop() {
       r.stab.release();
       hideHand(role);
       if (role === "chord") stopSound();
+      else setEffect(null); // effects hand gone: back to plain sound
     }
   }
   if (!hands.length || busy) return;
@@ -225,6 +234,17 @@ function loop() {
   perf.sentAt = now;
   classify(hands)
     .then((results) => {
+      // Two hands, but the poses show the left/right guess was wrong (effects gesture on the chord hand, chord gesture on the
+      // effects hand): swap the roles from now on. The chord and effect gestures never overlap, so this is unambiguous.
+      if (mode() === "two" && hands.length === 2) {
+        const ci = hands.findIndex((h) => h.role === "chord"), fi = 1 - ci;
+        if (rolesLookSwapped(results[ci].label, results[ci].confidence, results[fi].label, results[fi].confidence, cfg.left_hand, cfg.right_hand, cfg.min_confidence)) {
+          swapped = !swapped;
+          hands[ci].role = "fx";
+          hands[fi].role = "chord";
+          for (const r of Object.values(roles)) r.stab.release();
+        }
+      }
       hands.forEach((h, i) => {
         showHand(h.role, results[i]);
         const committed = roles[h.role].stab.push(results[i].label, results[i].confidence);
@@ -265,7 +285,7 @@ async function start() {
     overlay.width = video.videoWidth;
     overlay.height = video.videoHeight;
     $("start-card").classList.add("hidden");
-    setStatus(`Ready. Model on ${health.device}. One hand plays everything; with two hands the left picks the chord and the right adds effects.`);
+    setStatus(`Ready. Model on ${health.device}. Left hand picks the chord; right hand changes how it sounds (it makes no sound itself).`);
     running = true;
     loop();
   } catch (e) {
@@ -278,8 +298,7 @@ async function start() {
 
 $("start").addEventListener("click", start);
 $("song-toggle").addEventListener("change", () => { song?.reset(); if (song) renderSong(); });
-$("mode").addEventListener("change", () => { if (cfg) renderTitles(); for (const r of Object.values(roles)) r.stab.release(); });
-$("swap").addEventListener("change", () => { for (const r of Object.values(roles)) r.stab.release(); });
+$("mode").addEventListener("change", () => { if (cfg) { renderTitles(); setEffect(null); } for (const r of Object.values(roles)) r.stab.release(); });
 $("test-sound").addEventListener("click", async () => {
   try {
     await Tone.start();

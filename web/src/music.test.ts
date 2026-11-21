@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chordNotes, classifyAction, pickRoles, Song, Stabilizer, type DetectedHand } from "./music";
+import { chordNotes, classifyAction, effectFromAction, pickRoles, rolesLookSwapped, Song, Stabilizer, type DetectedHand } from "./music";
 
 describe("chordNotes", () => {
   it("builds diatonic chords in C major", () => {
@@ -92,5 +92,36 @@ describe("pickRoles", () => {
   });
   it("no hands, no roles", () => {
     expect(pickRoles([], "two")).toEqual([]);
+  });
+});
+
+describe("effectFromAction (the effects hand is live and makes no sound itself)", () => {
+  it("each effect gesture sets one thing", () => {
+    expect(effectFromAction(classifyAction("octave up"))).toEqual({ octave: 1, seventh: false, arpeggio: false, mute: false });
+    expect(effectFromAction(classifyAction("octave down"))).toEqual({ octave: -1, seventh: false, arpeggio: false, mute: false });
+    expect(effectFromAction(classifyAction("add 7th")).seventh).toBe(true);
+    expect(effectFromAction(classifyAction("arpeggio")).arpeggio).toBe(true);
+    expect(effectFromAction(classifyAction("silence")).mute).toBe(true);
+  });
+  it("anything else, or no hand, is plain sound", () => {
+    const plain = { octave: 0, seventh: false, arpeggio: false, mute: false };
+    expect(effectFromAction(null)).toEqual(plain);
+    expect(effectFromAction(classifyAction("reset"))).toEqual(plain);
+    expect(effectFromAction(classifyAction("Am"))).toEqual(plain); // a chord gesture on the effects hand does nothing
+    expect(effectFromAction(classifyAction("TBD"))).toEqual(plain);
+  });
+});
+
+describe("rolesLookSwapped", () => {
+  const chords = { one: "C", palm: "G", fist: "Am" }, effects = { like: "octave up", rock: "add 7th" };
+  it("detects hands the wrong way round", () => {
+    expect(rolesLookSwapped("like", 0.9, "one", 0.9, chords, effects, 0.5)).toBe(true);
+  });
+  it("leaves correct, unsure or ambiguous cases alone", () => {
+    expect(rolesLookSwapped("one", 0.9, "like", 0.9, chords, effects, 0.5)).toBe(false); // already right
+    expect(rolesLookSwapped("like", 0.4, "one", 0.9, chords, effects, 0.5)).toBe(false); // unsure
+    expect(rolesLookSwapped("like", 0.9, "rock", 0.9, chords, effects, 0.5)).toBe(false); // two effect gestures
+    expect(rolesLookSwapped("one", 0.9, "palm", 0.9, chords, effects, 0.5)).toBe(false); // two chord gestures
+    expect(rolesLookSwapped("call", 0.9, "one", 0.9, chords, effects, 0.5)).toBe(false); // unassigned gesture
   });
 });

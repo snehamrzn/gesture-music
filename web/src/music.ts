@@ -39,6 +39,25 @@ export function classifyAction(text: string | null | undefined): Action | null {
 }
 
 /**
+ * What the effects hand is doing to the chord hand's sound right now. It is "live": it holds only while the
+ * effects hand shows its gesture, and anything else (another pose, or no hand) means plain sound.
+ */
+export interface Effect {
+  octave: number; // -1 lower, 0 normal, +1 higher
+  seventh: boolean;
+  arpeggio: boolean;
+  mute: boolean;
+}
+export function effectFromAction(action: Action | null): Effect {
+  const fx: Effect = { octave: 0, seventh: false, arpeggio: false, mute: false };
+  if (action?.type === "octave") fx.octave = action.delta;
+  else if (action?.type === "seventh") fx.seventh = true;
+  else if (action?.type === "arpeggio") fx.arpeggio = true;
+  else if (action?.type === "silence") fx.mute = true;
+  return fx; // "reset", chords, unknown or no action: plain sound
+}
+
+/**
  * A gesture counts once it has been seen `needed` times in a row above `minConfidence`,
  * or straight away if the model is very sure (`instant`).
  */
@@ -112,7 +131,7 @@ export interface DetectedHand {
  * Decide which detected hand plays which role.
  * - Two hands visible (two-hand mode): the hand on the LEFT of the user's mirrored screen picks chords,
  *   the other adds effects. In the raw frame the user's left hand has the larger x.
- * - One hand visible, or one-hand mode: the biggest hand is the chord hand and may use every gesture.
+ * - One hand visible, or one-hand mode: the biggest hand is the chord hand (the effects hand never plays sound by itself).
  */
 export function pickRoles<T extends DetectedHand>(hands: T[], mode: Mode, swap = false): (T & { role: Role })[] {
   if (!hands.length) return [];
@@ -121,4 +140,20 @@ export function pickRoles<T extends DetectedHand>(hands: T[], mode: Mode, swap =
   if (mode === "one" || sorted.length < 2) return [{ ...sorted[0], role: "chord" }];
   const [a, b] = sorted.slice(0, 2).sort((p, q) => q.cx - p.cx);
   return swap ? [{ ...a, role: "fx" }, { ...b, role: "chord" }] : [{ ...a, role: "chord" }, { ...b, role: "fx" }];
+}
+
+/**
+ * Two hands are in view and the hand currently treated as the chord hand shows an effects-only gesture while the
+ * other shows a chord-only gesture: the roles are the wrong way round (the left/right guess was wrong), so swap them.
+ * `chordGestures` and `fxGestures` are the gesture names that mean something on each hand.
+ */
+export function rolesLookSwapped(
+  chordHandLabel: string, chordHandConf: number,
+  fxHandLabel: string, fxHandConf: number,
+  chordGestures: Record<string, unknown>, fxGestures: Record<string, unknown>, minConfidence: number,
+): boolean {
+  if (chordHandConf < minConfidence || fxHandConf < minConfidence) return false;
+  const onlyFx = (l: string) => l in fxGestures && !(l in chordGestures);
+  const onlyChord = (l: string) => l in chordGestures && !(l in fxGestures);
+  return onlyFx(chordHandLabel) && onlyChord(fxHandLabel);
 }

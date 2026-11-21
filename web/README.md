@@ -41,6 +41,7 @@ npm install && npm run build
 | `../configs/sound_map.json` | Which gesture plays what. **Change sounds here, not in the code.** |
 
 ## Good first tasks for the team
+- Smooth controls like Eric's: volume from the effects hand's height and a filter from its tilt (from MediaPipe's landmarks, no model needed).
 - Choose gestures for the unassigned classes (`peace_inverted`, `stop_inverted`, `three2`, `two_up_inverted`) in `sound_map.json`.
 - Tune `STABLE_FRAMES` and `INSTANT_CONF` at the top of `src/main.ts` (speed against stray chords).
 - Add a second song to `sound_map.json` and a song picker.

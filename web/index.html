@@ -14,7 +14,6 @@
 
   <header class="nav container">
     <a class="brand" href="/">gesture music</a>
-    <span class="chip">DPS970 class project</span>
   </header>
 
   <section class="hero container">
@@ -38,10 +37,9 @@
           <span class="k">Mode</span>
           <select id="mode">
             <option value="two" selected>Two hands: left = chords, right = effects</option>
-            <option value="one">One hand: any hand, all gestures</option>
+            <option value="one">One hand: chords only</option>
           </select>
         </label>
-        <label class="check"><input type="checkbox" id="swap"><span>swap hands</span></label>
         <button id="test-sound" class="btn btn-ghost" type="button">Test sound</button>
       </div>
     </section>
@@ -82,7 +80,7 @@
         <summary class="k">Gesture guide</summary>
         <h3 class="k sub">Left hand: chords</h3>
         <ul id="guide-chord" class="guide"></ul>
-        <h3 class="k sub">Right hand: effects</h3>
+        <h3 class="k sub">Right hand: effects (only while shown)</h3>
         <ul id="guide-fx" class="guide"></ul>
       </details>
     </aside>
