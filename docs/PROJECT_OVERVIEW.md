@@ -2,7 +2,7 @@
 
 DPS970 final project (Seneca Polytechnic). Group: Kelly Narine, Sneha Maharjan, Eleana Mita.
 
-This page explains what we built, how we trained the model, what the results are, and how the pieces fit together. If you only read one file in the repo, read this one.
+This page explains what we built, how we trained the model, what the results are, and how the pieces fit together. 
 
 ---
 
