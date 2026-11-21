@@ -1,5 +1,5 @@
 {
-  "_note": "DRAFT, team to confirm. Piano chords in C major. Dataset has 18 classes (no no_gesture); silence also when MediaPipe finds no hand or confidence is low.",
+  "_note": "DRAFT, team to confirm. Piano chords in C major. Left hand picks the chord, right hand adds effects. Dataset has 18 classes (no no_gesture); silence also when MediaPipe finds no hand or confidence is low.",
   "min_confidence": 0.5,
   "instrument": "piano",
   "key": "C",
@@ -12,24 +12,28 @@
       "four"
     ]
   },
-  "gestures": {
+  "left_hand": {
     "one": "C",
-    "palm": "G",
-    "fist": "Am",
-    "four": "F",
     "two_up": "Dm",
     "three": "Em",
-    "ok": "Bdim",
+    "four": "F",
+    "palm": "G",
+    "fist": "Am",
+    "ok": "Bdim"
+  },
+  "right_hand": {
     "like": "octave up",
     "dislike": "octave down",
     "rock": "add 7th",
     "peace": "arpeggio",
     "stop": "silence",
     "mute": "silence",
-    "call": "TBD",
-    "peace_inverted": "TBD",
-    "stop_inverted": "TBD",
-    "three2": "TBD",
-    "two_up_inverted": "TBD"
-  }
+    "call": "reset"
+  },
+  "unassigned": [
+    "peace_inverted",
+    "stop_inverted",
+    "three2",
+    "two_up_inverted"
+  ]
 }
