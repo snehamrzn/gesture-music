@@ -1,5 +1,6 @@
 {
   "_note": "DRAFT, team to confirm. Piano chords in C major. Dataset has 18 classes (no no_gesture); silence also when MediaPipe finds no hand or confidence is low.",
+  "min_confidence": 0.5,
   "instrument": "piano",
   "key": "C",
   "song": {
