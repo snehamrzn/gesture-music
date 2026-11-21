@@ -1,6 +1,6 @@
 # Gesture classifier API
 
-Serves the fine-tuned ConvNeXt V2-tiny (`checkpoints/convnext/best`). The model file is not in git: copy it into that folder first.
+Serves the fine-tuned ConvNeXt V2-tiny (`checkpoints/convnext/best`). The model file is not in git: get it with `python huggingface/download_model.py` (published at https://huggingface.co/smrzn/gesture-music-convnextv2-tiny).
 
 ## Run (from the repo root)
 ```

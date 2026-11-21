@@ -7,6 +7,9 @@ POST /predict   multipart form, one or more image files in the field "files"
                 (each a hand crop: a square around the hand with ~25% margin).
                 Returns a label + confidence for each crop, classified in one batch.
 GET  /health    model name, device, label list.
+
+The built demo page (web/dist) is served at / and configs/ at /configs: open http://127.0.0.1:8000/
+For development use `npm run dev` in web/ (http://localhost:5173/), which forwards API calls here.
 """
 import io
 import os
@@ -16,6 +19,7 @@ from pathlib import Path
 import torch
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 from torchvision import transforms as T
 from transformers import AutoImageProcessor, AutoModelForImageClassification
@@ -87,3 +91,27 @@ async def predict(files: list[UploadFile] = File(...)):
     t0 = time.perf_counter()
     results = classify(torch.stack(tensors))
     return {"results": results, "latency_ms": round((time.perf_counter() - t0) * 1000, 1), "device": device}
+
+
+class NoCacheStatic(StaticFiles):
+    """Always revalidate, so edits to the page and config show up without a hard refresh."""
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+# Serve the built demo page (web/dist, made by `npm run build` in web/) and the shared config.
+# Mounted last so the API routes above take priority.
+app.mount("/configs", NoCacheStatic(directory=ROOT / "configs"), name="configs")
+WEB_DIST = ROOT / "web" / "dist"
+if WEB_DIST.is_dir():
+    app.mount("/", NoCacheStatic(directory=WEB_DIST, html=True), name="web")
+else:
+    from fastapi.responses import HTMLResponse
+
+    @app.get("/", response_class=HTMLResponse)
+    def not_built():
+        return ("<h1>Gesture Music: the demo page is not built yet</h1>"
+                "<p>Run <code>cd web &amp;&amp; npm install &amp;&amp; npm run build</code>, then restart this server. "
+                "Or run <code>npm run dev</code> in <code>web/</code> and open http://localhost:5173/</p>")
