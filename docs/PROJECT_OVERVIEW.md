@@ -119,24 +119,27 @@ When the model is wrong, it is usually unsure. On 180 held-out test photos, crop
 
 - One instrument: **piano**, key of C major (Salamander Grand Piano samples through Tone.js, with a synth fallback).
 - `configs/sound_map.json` is the single place that says which gesture does what. Edit it, not the code.
-- **Two hands, like Eric's app:** the **left hand picks the chord**, the **right hand adds effects**. Each hand's crop goes to the model, and both crops are classified in one request.
+- **Two hands side by side, like Eric's app:** the **left hand is the chord hand** (it is the only one that makes sound) and the **right hand is the effects hand**. The effects hand **never makes sound by itself**: it only changes how the chord hand's chord comes out, **live, while its gesture is shown**. Show another pose, or take the hand away, and the chord goes back to its plain sound. Each hand's crop goes to the model, and both crops are classified in one request.
 
 | Left hand (chords) | Chord |
 |---|---|
 | one, two_up, three, four, palm, fist, ok | C, Dm, Em, F, G, Am, Bdim |
 
-| Right hand (effects) | Action |
+| Right hand (effects, only while shown) | What it does to the chord |
 |---|---|
-| like / dislike | Octave up / down |
-| rock | Add a 7th to the chord |
-| peace | Arpeggio (notes one at a time) |
-| stop, mute | Silence |
-| call | Reset octave and 7th |
+| like / dislike | One octave higher / lower |
+| rock | Turns it into a 7th chord |
+| peace | Plays the notes one after another (arpeggio) |
+| stop, mute | Mutes it while shown |
+| call | Plain sound (same as showing nothing) |
 
 - Not assigned yet: `peace_inverted`, `stop_inverted`, `three2`, `two_up_inverted`.
-- A **mode switch** on the page also offers "one hand" (any hand, all gestures), and a "swap hands" tick box in case the camera reports left and right the wrong way round.
+- Example: left hand `palm` plays **G**; right hand shows `like` and the same chord sounds **an octave higher**; right hand drops away and it is plain G again; left hand `fist` changes to **Am**.
+- If the chord hand shows a pose that is not a chord, that is a **rest** and the sound stops, so no old chord hangs on. If only **one hand** is in view it is always the chord hand (effects need the second hand).
+- A **mode switch** offers "one hand: chords only".
+- **Left and right fix themselves:** the page first guesses by screen position (the hand on the left of the mirrored picture is the chord hand). Chord gestures and effect gestures never overlap, so if the chord hand shows an effect gesture while the other hand shows a chord gesture, the page swaps the two. Either hand can therefore be the chord hand.
 - **Song mode:** *Someone Like You* as four chords, `one -> palm -> fist -> four` (C - G - Am - F), repeated. The page highlights the next gesture for the left hand to show. (The popular song is for class demonstration only. We do not publish lyrics or sheet music.)
-- Two hands needed **no retraining**: the model names a gesture and does not care which hand it sees. Which hand is which is decided by where the hands are on screen (and MediaPipe's left/right label when only one hand is visible).
+- Two hands needed **no retraining**: the model names a gesture and does not care which hand it sees. Which hand is which is first guessed from where the hands are on screen, then corrected from the poses (see above).
 
 ## 8. What is in the repo
 

@@ -1,5 +1,5 @@
 {
-  "_note": "DRAFT, team to confirm. Piano chords in C major. Left hand picks the chord, right hand adds effects. Dataset has 18 classes (no no_gesture); silence also when MediaPipe finds no hand or confidence is low.",
+  "_note": "DRAFT, team to confirm. Piano chords in C major. Left hand picks the chord (the only hand that makes sound). Right hand = effects: changes the chord live while its gesture is shown, and makes no sound by itself. Dataset has 18 classes (no no_gesture); silence also when MediaPipe finds no hand or confidence is low.",
   "min_confidence": 0.5,
   "instrument": "piano",
   "key": "C",
