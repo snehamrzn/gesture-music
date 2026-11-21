@@ -1,0 +1,1 @@
+Demo model: convnext. Reason: macro F1 is close (ViT minus ConvNeXt = +0.0011); prefer the smaller, faster model.
