@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { chordNotes, classifyAction, effectFromAction, pickRoles, rolesLookSwapped, Song, Stabilizer, type DetectedHand } from "./music";
+import { chordNotes, classifyAction, degreeOfNote, effectFromAction, gestureForDegree, GestureTrigger, Lesson, melodyNote, pickRoles, rolesLookSwapped, Stabilizer, type DetectedHand } from "./music";
+import type { SoundMap } from "./types";
 
 describe("chordNotes", () => {
   it("builds diatonic chords in C major", () => {
@@ -62,13 +63,80 @@ describe("Stabilizer", () => {
   });
 });
 
-describe("Song", () => {
-  it("steps through the progression and loops", () => {
-    const song = new Song(["one", "palm", "fist", "four"]);
-    expect(song.advance("palm")).toBe(false);
-    for (const g of ["one", "palm", "fist", "four"]) expect(song.advance(g)).toBe(true);
-    expect(song.target).toBe("one");
-    expect(song.laps).toBe(1);
+describe("melody helpers", () => {
+  it("maps notes, degrees and gestures", () => {
+    expect(melodyNote(0)).toBe("C4");
+    expect(melodyNote(4, 1)).toBe("G5");
+    expect(degreeOfNote("a")).toBe(5);
+    expect(() => degreeOfNote("H")).toThrow();
+    const left = { one: "C", palm: "G", fist: "Am" };
+    expect(gestureForDegree(left, 4)).toBe("palm");
+    expect(gestureForDegree(left, 5)).toBe("fist");
+    expect(gestureForDegree(left, 2)).toBeUndefined();
+  });
+});
+
+describe("Lesson", () => {
+  it("advances on the right note, counts wrong ones and finishes", () => {
+    const l = new Lesson(["C", "C", "G"]);
+    expect(l.target).toBe(0);
+    expect(l.press(4, 10)).toBe("miss");
+    expect(l.misses).toBe(1);
+    expect(l.index).toBe(0);
+    expect(l.press(0, 20)).toBe("hit");
+    expect(l.press(0, 30)).toBe("hit");
+    expect(l.progress).toBeCloseTo(2 / 3);
+    expect(l.press(4, 40)).toBe("done");
+    expect(l.done).toBe(true);
+    expect(l.target).toBeNull();
+    expect([l.startedAt, l.finishedAt]).toEqual([20, 40]);
+    expect(l.press(4)).toBe("done");
+    l.reset();
+    expect([l.index, l.misses, l.startedAt]).toEqual([0, 0, null]);
+  });
+});
+
+describe("GestureTrigger", () => {
+  /** feed the same pose every 50 ms from `from` to `to`, return the phases seen */
+  const feed = (g: GestureTrigger, label: string | null, from: number, to: number, conf = 0.9) => {
+    const out: string[] = [];
+    for (let t = from; t <= to; t += 50) out.push(g.see(label, conf, t).phase);
+    return out;
+  };
+  it("fires only after the pose is held for holdMs, and only once", () => {
+    const g = new GestureTrigger(400, 250);
+    const phases = feed(g, "one", 0, 2000);
+    expect(phases.slice(0, 8).every((p) => p === "holding")).toBe(true);
+    expect(phases[8]).toBe("fired"); // t = 400
+    expect(phases.filter((p) => p === "fired")).toHaveLength(1); // held for 2 s: still one chord
+  });
+  it("a repeated chord needs the hand to let go first", () => {
+    const g = new GestureTrigger(400, 250);
+    feed(g, "one", 0, 500);
+    feed(g, null, 550, 850); // relaxed / unsure for 300 ms
+    expect(feed(g, "one", 900, 1300)).toContain("fired");
+  });
+  it("a short flicker does not count as letting go", () => {
+    const g = new GestureTrigger(400, 250);
+    feed(g, "one", 0, 500);
+    feed(g, "palm", 550, 650); // one misread for 100 ms
+    expect(feed(g, "one", 700, 2000)).not.toContain("fired");
+  });
+  it("switching straight to another pose fires it after the hold", () => {
+    const g = new GestureTrigger(400, 250);
+    feed(g, "one", 0, 500);
+    const next = feed(g, "fist", 550, 1000);
+    expect(next.indexOf("fired")).toBe(8); // 400 ms after the switch
+  });
+  it("lowering the hand releases it, using the time it was last seen", () => {
+    const g = new GestureTrigger(400, 250);
+    feed(g, "one", 0, 500);
+    g.lost(500);
+    expect(feed(g, "one", 800, 1200)).toContain("fired");
+  });
+  it("low confidence is treated as no pose", () => {
+    const g = new GestureTrigger(400, 250, 0.5);
+    expect(feed(g, "one", 0, 1000, 0.3).every((p) => p === "none")).toBe(true);
   });
 });
 
@@ -123,5 +191,17 @@ describe("rolesLookSwapped", () => {
     expect(rolesLookSwapped("like", 0.9, "rock", 0.9, chords, effects, 0.5)).toBe(false); // two effect gestures
     expect(rolesLookSwapped("one", 0.9, "palm", 0.9, chords, effects, 0.5)).toBe(false); // two chord gestures
     expect(rolesLookSwapped("call", 0.9, "one", 0.9, chords, effects, 0.5)).toBe(false); // unassigned gesture
+  });
+});
+
+describe("sound_map.json songs", () => {
+  it("every song lines up and every note has a gesture", async () => {
+    const cfg = (await import("../../configs/sound_map.json")).default as unknown as SoundMap;
+    expect(cfg.songs.length).toBeGreaterThan(0);
+    for (const song of cfg.songs) {
+      expect(song.beats.length).toBe(song.notes.length);
+      expect(song.lyrics.length).toBe(song.notes.length);
+      for (const n of song.notes) expect(gestureForDegree(cfg.left_hand, degreeOfNote(n))).toBeTruthy();
+    }
   });
 });

@@ -9,5 +9,10 @@ export default defineConfig({
     port: 5173,
     proxy: { "/predict": API, "/health": API, "/configs": API },
   },
-  build: { outDir: "dist", sourcemap: true },
+  build: {
+    outDir: "dist",
+    sourcemap: true,
+    // styleguide.html shows every component of the design system (see DESIGN.md)
+    rollupOptions: { input: { main: "index.html", styleguide: "styleguide.html" } },
+  },
 });

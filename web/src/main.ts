@@ -1,20 +1,48 @@
 import "./style.css";
 import * as Tone from "tone";
 import { FilesetResolver, HandLandmarker, type HandLandmarkerResult } from "@mediapipe/tasks-vision";
-import { CHORD_DEGREE, Song, Stabilizer, chordNotes, classifyAction, effectFromAction, pickRoles, rolesLookSwapped, type DetectedHand, type Effect, type Mode, type Role } from "./music";
-import type { Prediction, SoundMap } from "./types";
+import {
+  CHORD_DEGREE, SCALE, SOLFEGE, GestureTrigger, Lesson, Stabilizer, chordNotes, classifyAction, degreeOfNote, effectFromAction,
+  gestureForDegree, melodyNote, pickRoles, rolesLookSwapped, type DetectedHand, type Effect, type Mode, type Role,
+  type TriggerState,
+} from "./music";
+import { gestureIcon } from "./gestures";
+import type { Prediction, Song, SoundMap } from "./types";
 
 const MARGIN = 0.25; // same margin as the training crops
 const CROP = 256; // training crops were saved at 256x256
 const STABLE_FRAMES = 2; // an unsure gesture must be seen this many times in a row
 const INSTANT_CONF = 0.9; // a gesture the model is this sure about counts at once
-const HAND_GONE_MS = 900; // hand missing this long = released (chord hand: the sound stops)
+const HAND_GONE_MS = 900; // hand missing this long = released (in Chords the sound stops)
+// Song tab: a chord plays only on purpose (see GestureTrigger in music.ts)
+const HOLD_MS = 400; // hold the pose this long; the box on your hand fills up meanwhile
+const RELEASE_MS = 250; // after a chord, relax (or show another pose) this long before the next one can play
+const SONG_LOST_MS = 200; // hand missing this long = lowered (lets you repeat a chord)
+const FLASH_MS = 450; // how long the box on your hand shows green (right) or red (wrong)
+const TRACK_WINDOW = 9; // how many song chords are shown at once (the last ones fade out)
 const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const PIANO_URL = "https://tonejs.github.io/audio/salamander/";
-const COLOUR: Record<Role, string> = { chord: "#9896ff", fx: "#39beb7" };
+
+/** The three tabs. "learn" is the Song tab. */
+type AppMode = "chords" | "notes" | "learn";
+/** Friendly names for the HaGRID class labels. */
+const GESTURE_NAMES: Record<string, string> = {
+  one: "1 finger", two_up: "2 fingers", three: "3 fingers", four: "4 fingers", palm: "open palm", fist: "fist", ok: "OK sign",
+  like: "thumbs up", dislike: "thumbs down", rock: "rock on", peace: "peace", stop: "stop", mute: "finger on lips", call: "call me",
+  peace_inverted: "peace, flipped", stop_inverted: "stop, flipped", three2: "3 fingers (alt)", two_up_inverted: "2 fingers, flipped",
+};
+const nice = (g: string) => GESTURE_NAMES[g] ?? g.replace(/_/g, " ");
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const css = getComputedStyle(document.documentElement);
+const token = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
+const COLOUR = {
+  chord: token("--role-chord", "#0088fe"), fx: token("--role-fx", "#ef7fb0"),
+  ok: token("--color-success", "#2f9e64"), miss: token("--color-danger", "#e5484d"), idle: "rgba(120, 132, 146, .95)",
+};
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
 const video = $<HTMLVideoElement>("video");
 const overlay = $<HTMLCanvasElement>("overlay");
 const octx = overlay.getContext("2d")!;
@@ -24,29 +52,54 @@ const cctx = cropCanvas.getContext("2d")!;
 /** The few Tone.js methods we use, shared by the piano sampler and the synth fallback. */
 interface Player {
   triggerAttack(notes: string[], time?: number, velocity?: number): unknown;
-  triggerAttackRelease(notes: string | string[], duration: string, time?: number, velocity?: number): unknown;
+  triggerAttackRelease(notes: string | string[], duration: string | number, time?: number, velocity?: number): unknown;
   releaseAll(time?: number): unknown;
 }
 type Hand = DetectedHand & { role: Role };
 
 let cfg: SoundMap;
+let song: Song;
+let lesson: Lesson;
 let landmarker: HandLandmarker;
 let player: Player | null = null;
-let song: Song;
-let detector = "?";
 let running = false;
 let swapped = false; // set when the poses show the left/right guess was wrong
 let busy = false;
-const state = { degree: null as number | null, notes: [] as string[] };
-const roles = {} as Record<Role, { stab: Stabilizer; lastSeen: number }>;
-const rtts: number[] = [];
-const perf = { frames: 0, t0: performance.now(), fps: 0, sentAt: 0 };
-const mode = () => $<HTMLSelectElement>("mode").value as Mode;
+let appMode: AppMode = "chords";
+let hands: Mode = "one"; // the effects hand is off until "2 hands" is switched on at the top
+const state = { degree: null as number | null, label: "" };
+const roles = {} as Record<Role, { stab: Stabilizer; lastSeen: number; pred: Prediction | null }>;
+let trigger = new GestureTrigger(HOLD_MS, RELEASE_MS);
+let hold: TriggerState = { phase: "none", label: null, progress: 0 }; // the Song tab's hold on the playing hand
+let flash: { ok: boolean; until: number } | null = null; // green/red on the hand box after a chord
+let songHandLost = true;
+/** The Song tab is always one hand. */
+const roleMode = (): Mode => (appMode === "learn" ? "one" : hands);
 
+// ---------- messages: while loading they show on the start screen; after that only problems show ----------
+let toastTimer = 0;
 function setStatus(text: string, isErr = false) {
-  $("status").textContent = text;
-  $("status").classList.toggle("err", isErr);
+  if (!running) {
+    $("start-status").textContent = text;
+    $("start-status").classList.toggle("err", isErr);
+    return;
+  }
+  if (!isErr) return;
+  const t = $("status");
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => { t.hidden = true; }, 5000);
 }
+
+// ---------- animation helpers (transform/opacity only; nothing under reduced motion) ----------
+const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
+const SPRING = "cubic-bezier(0.34, 1.56, 0.64, 1)";
+function anim(el: Element | null, frames: Keyframe[], opts: KeyframeAnimationOptions) {
+  if (!el || reducedMotion.matches) return;
+  el.animate(frames, opts);
+}
+const pop = (el: Element | null) => anim(el, [{ transform: "scale(.86)", opacity: 0.4 }, { transform: "scale(1)", opacity: 1 }], { duration: 260, easing: SPRING });
 
 // ---------- sound ----------
 async function makeSound() {
@@ -54,7 +107,7 @@ async function makeSound() {
   Tone.getContext().lookAhead = 0; // Tone waits 100 ms by default before playing; we want it instant
   try {
     const sampler = new Tone.Sampler({
-      urls: { A1: "A1.mp3", C2: "C2.mp3", "D#2": "Ds2.mp3", "F#2": "Fs2.mp3", A2: "A2.mp3", C3: "C3.mp3", "D#3": "Ds3.mp3", "F#3": "Fs3.mp3", A3: "A3.mp3", C4: "C4.mp3", "D#4": "Ds4.mp3", "F#4": "Fs4.mp3", A4: "A4.mp3" },
+      urls: { A1: "A1.mp3", C2: "C2.mp3", "D#2": "Ds2.mp3", "F#2": "Fs2.mp3", A2: "A2.mp3", C3: "C3.mp3", "D#3": "Ds3.mp3", "F#3": "Fs3.mp3", A3: "A3.mp3", C4: "C4.mp3", "D#4": "Ds4.mp3", "F#4": "Fs4.mp3", A4: "A4.mp3", C5: "C5.mp3" },
       baseUrl: PIANO_URL,
       release: 1.2,
     }).toDestination();
@@ -63,79 +116,253 @@ async function makeSound() {
   } catch (e) {
     console.warn("Piano samples unavailable, using a synth instead:", e);
     player = new Tone.PolySynth(Tone.Synth, { envelope: { attack: 0.02, release: 1 } }).toDestination() as unknown as Player;
-    setStatus("Piano samples could not load; using a simple synth.", true);
   }
 }
-// The effects hand never makes sound by itself. It only changes how the chord hand's chord sounds, live,
+// The effects hand never makes sound by itself. It only changes how the playing hand sounds, live,
 // and only while its gesture is shown. Any other pose (or no hand) means plain sound.
 let fx: Effect = effectFromAction(null);
 
+const chordName = (degree: number) => Object.keys(CHORD_DEGREE).find((k) => CHORD_DEGREE[k] === degree)!;
+function fxText() {
+  return [fx.octave ? `octave ${fx.octave > 0 ? "up" : "down"}` : "", fx.seventh ? "7th" : "", fx.arpeggio ? "arpeggio" : "", fx.mute ? "muted" : ""].filter(Boolean).join(" · ");
+}
 function stopSound() {
   player?.releaseAll();
-  state.notes = [];
-  showChord(" · silent");
+  state.degree = null;
+  setActiveKey(null);
+  setBubble(null);
+  showReadout("–", "show a gesture");
 }
 function playChord() {
   if (state.degree == null || !player) return;
   player.releaseAll();
-  state.notes = chordNotes(state.degree, fx.octave, fx.seventh);
-  if (fx.mute) return showChord(" · muted by the effects hand");
-  if (fx.arpeggio) state.notes.forEach((n, i) => player!.triggerAttackRelease(n, "4n", Tone.now() + i * 0.13, 0.8));
-  else player.triggerAttack(state.notes, Tone.now(), 0.8);
-  showChord();
+  const notes = chordNotes(state.degree, fx.octave, fx.seventh);
+  if (!fx.mute) {
+    if (fx.arpeggio) notes.forEach((n, i) => player!.triggerAttackRelease(n, "4n", Tone.now() + i * 0.13, 0.8));
+    else player.triggerAttack(notes, Tone.now(), 0.8);
+  }
+  setBubble(state.degree);
+  showReadout(chordName(state.degree), [nice(state.label), fxText()].filter(Boolean).join(" · "));
+}
+function playNote(degree: number, velocity = 0.85) {
+  if (!player || fx.mute) return;
+  player.triggerAttackRelease(melodyNote(degree, appMode === "learn" ? 0 : fx.octave), "2n", Tone.now(), velocity);
+}
+/** Song tab: strum the chord for this step (no hold, so the next gesture starts clean). */
+function strumChord(degree: number, velocity = 0.85) {
+  if (!player || fx.mute) return;
+  player.releaseAll();
+  player.triggerAttackRelease(chordNotes(degree), "2n", Tone.now(), velocity);
 }
 function setEffect(label: string | null) {
   fx = effectFromAction(label ? classifyAction(cfg.right_hand[label]) : null);
-  if (roles.chord.lastSeen && state.degree != null) playChord(); // re-voice the chord the chord hand is holding
-  else showChord();
-}
-function showChord(extra = "") {
-  const name = Object.keys(CHORD_DEGREE).find((k) => CHORD_DEGREE[k] === state.degree);
-  $("chord").textContent = state.notes.length && name ? name : "-";
-  $("chord-info").textContent = `octave ${fx.octave >= 0 ? "+" : ""}${fx.octave} · ${fx.seventh ? "7th chord" : "triad"}${fx.arpeggio ? " · arpeggio" : ""}${extra}`;
+  const action = label ? cfg.right_hand[label] : null;
+  document.querySelectorAll<HTMLElement>(".fx-key").forEach((k) => k.classList.toggle("is-active", action != null && k.dataset.action === action));
+  if (appMode === "chords" && roles.chord.lastSeen && state.degree != null) playChord(); // re-voice the held chord
 }
 
-// ---------- which hand does what ----------
-function onGesture(label: string, role: Role) {
-  if (role === "fx") {
-    setEffect(label);
-    setStatus(`Effects hand: ${label} -> ${cfg.right_hand[label] ?? "plain sound (no effect assigned)"}`);
+// ---------- the card and the keys ----------
+/** Show the bubble above the key now playing; hide it when nothing plays (it stays where it was, so it fades in place). */
+function setBubble(degree: number | null) {
+  const b = $("readout");
+  if (degree != null) b.style.setProperty("--i", String(degree));
+  b.classList.toggle("is-on", degree != null);
+}
+function showReadout(main: string, sub = "", label = "Playing", miss = false) {
+  const el = $("chord");
+  const changed = el.textContent !== main;
+  el.textContent = main;
+  $("chord-info").textContent = sub;
+  $("chord-info").classList.toggle("is-miss", miss);
+  $("readout-label").textContent = label;
+  if (changed) pop(el);
+}
+function setActiveKey(degree: number | null) {
+  document.querySelectorAll<HTMLElement>(".key").forEach((k) => k.classList.toggle("is-active", degree != null && Number(k.dataset.degree) === degree));
+}
+function renderDock() {
+  const chords = appMode !== "notes"; // Chords and Song show chord names on the keys
+  $("keys").innerHTML = Object.entries(cfg.left_hand)
+    .map(([g, c]) => ({ g, c, d: CHORD_DEGREE[c] }))
+    .filter((e) => e.d != null)
+    .sort((a, b) => a.d - b.d)
+    .map((e) => `<li class="key" data-degree="${e.d}" style="--c:var(--deg-${e.d})">${gestureIcon(e.g, "gi key-icon")}<span class="key-main">${chords ? e.c : SCALE[e.d]}</span><span class="key-gesture">${nice(e.g)}</span></li>`)
+    .join("");
+  $("dock-title").textContent = {
+    chords: "Show a gesture to play a chord",
+    notes: "Show a gesture to play a note",
+    learn: `Play a song: ${song.title}`,
+  }[appMode];
+  if (appMode === "learn") updateLesson();
+  else { setBubble(null); showReadout("–", "show a gesture"); }
+}
+
+/** The effects pad (2 hands): one key per effect in sound_map.json's right_hand, with its gesture(s). */
+const FX_LABEL: Record<string, string> = { "octave up": "Octave up", "octave down": "Octave down", "add 7th": "Add 7th", arpeggio: "Arpeggio", silence: "Mute" };
+function renderFx() {
+  const byAction = new Map<string, string[]>();
+  for (const [g, a] of Object.entries(cfg.right_hand)) {
+    const t = classifyAction(a)?.type;
+    if (!t || t === "reset" || t === "chord") continue; // "reset" = plain sound, which is what any other pose gives anyway
+    byAction.set(a, [...(byAction.get(a) ?? []), g]);
+  }
+  $("fx-keys").innerHTML = [...byAction].map(([a, gs]) =>
+    `<li class="fx-key" data-action="${a}" title="${gs.map(nice).join(" or ")}">${gestureIcon(gs[0], "gi fx-icon")}<span class="fx-main">${FX_LABEL[a] ?? a}</span><span class="fx-gesture">${nice(gs[0])}${gs.length > 1 ? ` +${gs.length - 1}` : ""}</span></li>`).join("");
+}
+
+// ---------- the Song tab ----------
+// The app never plays the song for you. The bar at the bottom shows the next chord and the gesture for it;
+// you hold the gesture to play it. Nothing sits over the middle of the picture (your face).
+const gestureFor = (degree: number) => gestureForDegree(cfg.left_hand, degree);
+function setNext(degree: number | null, hint: string, miss = false) {
+  const g = degree == null ? undefined : gestureFor(degree);
+  $("next-icon").innerHTML = degree == null ? "★" : gestureIcon(g, "gi next-gi");
+  const chord = $("next-chord");
+  const text = degree == null ? "Done" : chordName(degree);
+  if (chord.textContent !== text) { chord.textContent = text; pop(chord); }
+  $("next-label").textContent = degree == null ? "Finished" : "Next";
+  $("next-hint").textContent = hint;
+  $("next-hint").classList.toggle("is-miss", miss);
+  $("next").style.setProperty("--c", degree == null ? "var(--color-primary)" : `var(--deg-${degree})`);
+}
+function updateLesson() {
+  const at = lesson.index;
+  // a short window: the chord just played, the current one, and the next few
+  const from = Math.max(0, Math.min(at - 1, song.notes.length - TRACK_WINDOW));
+  const html = song.notes.slice(from, from + TRACK_WINDOW).map((n, k) => {
+    const i = from + k;
+    const d = degreeOfNote(n);
+    const cls = i < lesson.index ? "is-done" : i === lesson.index ? "is-current" : "";
+    return `<li class="tk ${cls}" style="--c:var(--deg-${d})">${gestureIcon(gestureFor(d), "gi tk-icon")}<span class="tk-note">${chordName(d)}</span><span class="tk-lyric">${song.lyrics[i]}</span></li>`;
+  }).join("");
+  const track = $("track");
+  if (track.innerHTML !== html) {
+    const moved = track.dataset.from !== undefined && track.dataset.from !== String(from);
+    track.innerHTML = html;
+    track.dataset.from = String(from);
+    if (moved) anim(track, [{ transform: "translateX(36px)", opacity: 0.5 }, { transform: "none", opacity: 1 }], { duration: 240, easing: EASE_OUT });
+  }
+  $("progress").style.setProperty("--p", String(lesson.progress));
+  $("song-count").textContent = `${Math.min(lesson.index + 1, song.notes.length)}/${song.notes.length}`;
+
+  const target = lesson.target;
+  if (target == null) return setNext(null, "You played the whole song");
+  const g = nice(gestureFor(target) ?? "?");
+  const repeat = lesson.index > 0 && lesson.degrees[lesson.index - 1] === target;
+  setNext(target, repeat ? `Again · relax, then hold ${g}` : `Hold ${g}`);
+}
+/** The playing hand held a pose long enough in the Song tab. */
+function onSongGesture(label: string, now: number) {
+  const action = classifyAction(cfg.left_hand[label]);
+  if (action?.type !== "chord") return; // not one of the 7 chord gestures: ignore it, no sound
+  const target = lesson.target;
+  if (target == null) return;
+  const result = lesson.press(action.degree, now);
+  if (result === "miss") {
+    // wrong chord: no sound, just say so
+    flash = { ok: false, until: now + FLASH_MS };
+    setNext(target, `That was ${chordName(action.degree)} · hold ${nice(gestureFor(target) ?? "?")}`, true);
+    anim($("next"), [0, -6, 6, -3, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 280, easing: "ease-in-out" });
     return;
   }
-  const mapped = cfg.left_hand[label];
-  setStatus(`Chord hand: ${label} -> ${mapped ?? "(nothing assigned)"} · audio ${Tone.getContext().state} · ${Math.round(performance.now() - perf.sentAt)} ms from sending the frame`);
-  if ($<HTMLInputElement>("song-toggle").checked && song.advance(label)) renderSong(`Nice: ${label}`);
-  const action = classifyAction(mapped);
-  if (action?.type === "chord") {
-    state.degree = action.degree;
-    playChord();
-  } else {
-    // The chord hand shows a pose that is not a chord: a rest. Stop the sound so no old chord keeps hanging on.
-    state.degree = null;
+  flash = { ok: true, until: now + FLASH_MS };
+  strumChord(action.degree);
+  setActiveKey(action.degree);
+  updateLesson();
+  if (result === "done") setTimeout(celebrate, 700);
+}
+function restartSong() {
+  lesson.reset();
+  trigger.reset();
+  hold = { phase: "none", label: null, progress: 0 };
+  flash = null;
+  updateLesson();
+}
+
+function celebrate() {
+  const secs = Math.round(((lesson.finishedAt ?? 0) - (lesson.startedAt ?? 0)) / 1000);
+  $("celebrate-text").textContent = `${song.title}, all ${song.notes.length} notes.`;
+  $("stat-time").textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  $("stat-notes").textContent = String(song.notes.length);
+  $("stat-acc").textContent = `${Math.round((100 * song.notes.length) / (song.notes.length + lesson.misses))}%`;
+  $<HTMLDialogElement>("celebrate").showModal();
+}
+
+// ---------- a gesture was recognised ----------
+function onGesture(label: string, role: Role) {
+  if (role === "fx") return setEffect(label);
+  if (appMode === "learn") return; // the Song tab uses GestureTrigger instead (see loop)
+  const action = classifyAction(cfg.left_hand[label]);
+  const degree = action?.type === "chord" ? action.degree : null;
+
+  if (degree == null) {
+    // a pose that is not one of the 7 keys: a rest
     stopSound();
-    setStatus(cfg.right_hand[label]
-      ? `"${label}" is an effects gesture: show it with your right hand while the left hand holds a chord.`
-      : `"${label}" has no chord assigned. Check the guide.`, true);
+    return;
+  }
+  if (appMode === "chords") {
+    state.degree = degree;
+    state.label = label;
+    playChord();
+    setActiveKey(degree);
+  } else if (appMode === "notes") {
+    state.degree = degree;
+    playNote(degree);
+    setBubble(degree);
+    showReadout(SCALE[degree], [nice(label), SOLFEGE[degree], fxText()].filter(Boolean).join(" · "));
+    setActiveKey(degree);
   }
 }
 
-// ---------- song panel and guide ----------
-function renderSong(msg = "") {
-  $("song-steps").innerHTML = song.progression.map((g, i) => `<li class="${i === song.index ? "target" : ""}">${g}</li>`).join("");
-  $("song-msg").textContent = msg || (song.laps ? `Laps completed: ${song.laps}` : "Show the highlighted gesture with your chord hand.");
+// ---------- tabs and settings ----------
+function setMode(m: AppMode) {
+  if (m === appMode) return;
+  appMode = m;
+  document.body.dataset.mode = m;
+  [...document.querySelectorAll<HTMLButtonElement>("#modes [role=tab]")].forEach((t, i) => {
+    const on = t.dataset.mode === m;
+    t.setAttribute("aria-selected", String(on));
+    t.tabIndex = on ? 0 : -1;
+    if (on) $("modes").style.setProperty("--i", String(i));
+  });
+  player?.releaseAll();
+  state.degree = null;
+  setEffect(null);
+  for (const r of Object.values(roles)) r.stab.release();
+  trigger.reset();
+  hold = { phase: "none", label: null, progress: 0 };
+  flash = null;
+  renderDock();
+  anim($("dock"), [{ opacity: 0.6, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: EASE_OUT });
 }
-function renderGuide() {
-  const li = ([g, a]: [string, string]) => `<li><span>${g}</span><span>${a}</span></li>`;
-  $("guide-chord").innerHTML = Object.entries(cfg.left_hand).map(li).join("");
-  $("guide-fx").innerHTML = Object.entries(cfg.right_hand).map(li).join("");
+function setHands(h: Mode) {
+  hands = h;
+  document.body.dataset.hands = h;
+  [...document.querySelectorAll<HTMLButtonElement>("#hands [role=radio]")].forEach((o, i) => {
+    const on = o.dataset.hands === h;
+    o.setAttribute("aria-checked", String(on));
+    o.tabIndex = on ? 0 : -1;
+    if (on) $("hands").style.setProperty("--i", String(i));
+  });
+  if (cfg) {
+    setEffect(null);
+    for (const r of Object.values(roles)) r.stab.release();
+  }
 }
-function renderTitles() {
-  const two = mode() === "two";
-  $("title-chord").textContent = two ? "Chord hand (usually left)" : "Hand: chords";
-  $("title-fx").textContent = two ? "Effects hand (usually right, no sound itself)" : "(effects off in one-hand mode)";
+/** Arrow keys move between the options of a segmented control (tabs or radios). */
+function arrowNav(group: HTMLElement, pick: (el: HTMLButtonElement) => void) {
+  group.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const items = [...group.querySelectorAll<HTMLButtonElement>("button")];
+    const i = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = items[(i + (e.key === "ArrowRight" ? 1 : items.length - 1)) % items.length];
+    next.focus();
+    pick(next);
+    e.preventDefault();
+  });
 }
 
-// ---------- finding hands and cropping ----------
+// ---------- finding hands, cropping, and the boxes on the video ----------
 function handBox(lms: { x: number; y: number }[]): DetectedHand | null {
   const vw = video.videoWidth, vh = video.videoHeight;
   const xs = lms.map((p) => p.x * vw), ys = lms.map((p) => p.y * vh);
@@ -145,63 +372,78 @@ function handBox(lms: { x: number; y: number }[]): DetectedHand | null {
   return box[2] - box[0] >= 8 && box[3] - box[1] >= 8 ? { box, cx } : null;
 }
 function assignRoles(res: HandLandmarkerResult): Hand[] {
-  const hands = res.landmarks.map(handBox).filter((h): h is DetectedHand => h !== null);
-  return pickRoles(hands, mode(), swapped);
+  const found = res.landmarks.map(handBox).filter((h): h is DetectedHand => h !== null);
+  return pickRoles(found, roleMode(), swapped);
 }
-async function classify(hands: Hand[]): Promise<Prediction[]> {
+async function classify(list: Hand[]): Promise<Prediction[]> {
   const form = new FormData();
-  for (const h of hands) {
+  for (const h of list) {
     const [x0, y0, x1, y1] = h.box;
     cctx.drawImage(video, x0, y0, x1 - x0, y1 - y0, 0, 0, CROP, CROP); // raw frame, like the training photos
     const blob = await new Promise<Blob>((res) => cropCanvas.toBlob((b) => res(b!), "image/jpeg", 0.95));
     form.append("files", blob, "crop.jpg");
   }
-  const t0 = performance.now();
   const r = await fetch("/predict", { method: "POST", body: form });
   if (!r.ok) throw new Error(`API error ${r.status}`);
-  const out = ((await r.json()) as { results: Prediction[] }).results;
-  rtts.push(performance.now() - t0);
-  if (rtts.length > 20) rtts.shift();
-  return out;
+  return ((await r.json()) as { results: Prediction[] }).results;
 }
-function drawBoxes(hands: Hand[]) {
+/** A rounded box around each hand with a label like "fist 92%": what the model sees. */
+function drawBoxes(list: Hand[]) {
   octx.clearRect(0, 0, overlay.width, overlay.height);
-  for (const h of hands) {
+  const now = performance.now();
+  for (const h of list) {
     const [x0, y0, x1, y1] = h.box;
-    octx.lineWidth = 4;
-    octx.strokeStyle = COLOUR[h.role];
-    octx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    const w = x1 - x0, ht = y1 - y0, r = Math.min(24, w / 6);
+    const song = appMode === "learn" && h.role === "chord";
+    let colour = COLOUR[h.role];
+    if (song) {
+      // the hold: a faint box that fills up (clockwise) while the pose is held, then green (right) or red (wrong)
+      const f = flash && now < flash.until ? flash : null;
+      const a = hold.label ? classifyAction(cfg.left_hand[hold.label]) : null;
+      const onTarget = a?.type === "chord" && a.degree === lesson.target;
+      colour = f ? (f.ok ? COLOUR.ok : COLOUR.miss) : onTarget ? COLOUR.chord : COLOUR.idle;
+      octx.lineWidth = 4;
+      octx.strokeStyle = "rgba(255, 255, 255, .55)";
+      octx.beginPath();
+      octx.roundRect(x0, y0, w, ht, r);
+      octx.stroke();
+      const progress = f ? 1 : hold.phase === "holding" ? hold.progress : hold.phase === "locked" ? hold.progress : 0;
+      if (progress > 0) {
+        const perimeter = 2 * (w + ht);
+        octx.lineWidth = 8;
+        octx.strokeStyle = colour;
+        octx.setLineDash([perimeter * progress, perimeter]);
+        octx.beginPath();
+        octx.roundRect(x0, y0, w, ht, r);
+        octx.stroke();
+        octx.setLineDash([]);
+      }
+    } else {
+      octx.lineWidth = 4;
+      octx.strokeStyle = colour;
+      octx.beginPath();
+      octx.roundRect(x0, y0, w, ht, r);
+      octx.stroke();
+    }
+    const p = roles[h.role].pred;
+    const songText = () => {
+      const a = p ? classifyAction(cfg.left_hand[p.label]) : null;
+      return p ? (a?.type === "chord" ? `${chordName(a.degree)} · ${nice(p.label)}` : nice(p.label)) : "…";
+    };
+    const text = song ? songText() : [h.role === "fx" ? "effect" : "", p ? `${nice(p.label)} ${Math.round(p.confidence * 100)}%` : "…"].filter(Boolean).join(" · ");
     octx.font = "600 22px Inter, system-ui";
-    octx.fillStyle = COLOUR[h.role];
+    const tw = octx.measureText(text).width;
     octx.save();
-    octx.translate(x1, y0 - 8);
-    octx.scale(-1, 1); // the video is mirrored for the user, so flip the text back to read correctly
-    octx.fillText(mode() === "two" ? (h.role === "chord" ? "CHORD" : "EFFECT") : "HAND", 0, 0);
+    octx.translate(x1, y0 - 12);
+    octx.scale(-1, 1); // the video is mirrored for the user, so flip the label back to read correctly
+    octx.fillStyle = colour;
+    octx.beginPath();
+    octx.roundRect(-8, -25, tw + 28, 34, 17);
+    octx.fill();
+    octx.fillStyle = "#fff";
+    octx.fillText(text, 6, 0);
     octx.restore();
   }
-}
-/** What a pose does on this hand, in plain words, so you can see why something plays or not. */
-function meaning(role: Role, label: string): string {
-  if (role === "chord") return cfg.left_hand[label] ? `plays ${cfg.left_hand[label]}` : cfg.right_hand[label] ? "effects gesture, not a chord (rest)" : "no chord (rest)";
-  return cfg.right_hand[label] ? `effect: ${cfg.right_hand[label]}` : cfg.left_hand[label] ? "chord gesture, no effect" : "no effect (plain sound)";
-}
-function showHand(role: Role, p: Prediction) {
-  const ok = p.confidence >= cfg.min_confidence;
-  const pct = Math.round(p.confidence * 100);
-  $(`g-${role}`).textContent = ok ? p.label : `${p.label}?`;
-  $(`ring-${role}`).style.setProperty("--p", String(pct));
-  $(`pct-${role}`).textContent = `${pct}%`;
-  $(`ct-${role}`).textContent = (ok ? `→ ${meaning(role, p.label)}` : "too low, ignored") + "  ·  top 3: " + p.top3.map((t) => `${t.label} ${Math.round(t.confidence * 100)}%`).join(", ");
-}
-function hideHand(role: Role) {
-  $(`g-${role}`).textContent = "-";
-  $(`ring-${role}`).style.setProperty("--p", "0");
-  $(`pct-${role}`).textContent = "-";
-  $(`ct-${role}`).textContent = "no hand";
-}
-function showSpeed() {
-  const avg = rtts.length ? rtts.reduce((a, b) => a + b, 0) / rtts.length : 0;
-  $("speed").textContent = `${perf.fps} fps (${detector}) · ${avg.toFixed(0)} ms model`;
 }
 
 function loop() {
@@ -209,46 +451,57 @@ function loop() {
   requestAnimationFrame(loop);
   if (video.readyState < 2) return;
   const now = performance.now();
-  perf.frames++;
-  if (now - perf.t0 >= 1000) {
-    perf.fps = Math.round((perf.frames * 1000) / (now - perf.t0));
-    perf.frames = 0;
-    perf.t0 = now;
-    showSpeed();
-  }
-  const hands = assignRoles(landmarker.detectForVideo(video, now));
-  drawBoxes(hands);
-  for (const h of hands) roles[h.role].lastSeen = now;
+  const found = assignRoles(landmarker.detectForVideo(video, now));
+  drawBoxes(found);
+  for (const h of found) roles[h.role].lastSeen = now;
   for (const role of ["chord", "fx"] as Role[]) {
     const r = roles[role];
     if (r.lastSeen && now - r.lastSeen > HAND_GONE_MS) {
       r.lastSeen = 0;
+      r.pred = null;
       r.stab.release();
-      hideHand(role);
-      if (role === "chord") stopSound();
-      else setEffect(null); // effects hand gone: back to plain sound
+      if (role === "fx") setEffect(null); // effects hand gone: back to plain sound
+      else if (appMode === "chords") stopSound();
+      else if (appMode === "notes") { setActiveKey(null); setBubble(null); showReadout("–", "show a gesture"); }
+      else setActiveKey(null);
     }
   }
-  if (!hands.length || busy) return;
+  // Song tab: the playing hand went away (lowered) -> that counts as letting go of the pose
+  if (appMode === "learn") {
+    if (found.some((h) => h.role === "chord")) songHandLost = false;
+    else if (!songHandLost && roles.chord.lastSeen && now - roles.chord.lastSeen > SONG_LOST_MS) {
+      songHandLost = true;
+      hold = trigger.lost(roles.chord.lastSeen);
+    }
+  }
+  if (!found.length || busy) return;
   busy = true;
-  perf.sentAt = now;
-  classify(hands)
+  classify(found)
     .then((results) => {
-      // Two hands, but the poses show the left/right guess was wrong (effects gesture on the chord hand, chord gesture on the
+      // Two hands, but the poses show the left/right guess was wrong (effects gesture on the playing hand, chord gesture on the
       // effects hand): swap the roles from now on. The chord and effect gestures never overlap, so this is unambiguous.
-      if (mode() === "two" && hands.length === 2) {
-        const ci = hands.findIndex((h) => h.role === "chord"), fi = 1 - ci;
+      if (roleMode() === "two" && found.length === 2) {
+        const ci = found.findIndex((h) => h.role === "chord"), fi = 1 - ci;
         if (rolesLookSwapped(results[ci].label, results[ci].confidence, results[fi].label, results[fi].confidence, cfg.left_hand, cfg.right_hand, cfg.min_confidence)) {
           swapped = !swapped;
-          hands[ci].role = "fx";
-          hands[fi].role = "chord";
+          found[ci].role = "fx";
+          found[fi].role = "chord";
           for (const r of Object.values(roles)) r.stab.release();
         }
       }
-      hands.forEach((h, i) => {
-        showHand(h.role, results[i]);
-        const committed = roles[h.role].stab.push(results[i].label, results[i].confidence);
-        if (committed) onGesture(committed, h.role);
+      const t = performance.now();
+      found.forEach((h, i) => {
+        const p = results[i];
+        roles[h.role].pred = p;
+        const stab = roles[h.role].stab;
+        if (h.role === "chord" && appMode === "learn") {
+          // Song: only a pose held on purpose plays, once; see GestureTrigger
+          hold = trigger.see(p.label, p.confidence, t);
+          if (hold.phase === "fired" && hold.label) onSongGesture(hold.label, t);
+          return;
+        }
+        const committed = stab.push(p.label, p.confidence);
+        if (committed) return onGesture(committed, h.role);
       });
     })
     .catch((e: Error) => setStatus(`Cannot reach the model server: ${e.message}`, true))
@@ -259,34 +512,42 @@ function loop() {
 async function start() {
   $<HTMLButtonElement>("start").disabled = true;
   try {
-    setStatus("Loading settings...");
+    setStatus("Loading…");
     cfg = (await (await fetch("/configs/sound_map.json", { cache: "no-store" })).json()) as SoundMap;
-    if (!cfg.left_hand || !cfg.right_hand || !cfg.song) throw new Error("sound_map.json is missing left_hand / right_hand / song.");
-    for (const role of ["chord", "fx"] as Role[]) roles[role] = { stab: new Stabilizer(STABLE_FRAMES, cfg.min_confidence ?? 0.5, INSTANT_CONF), lastSeen: 0 };
-    song = new Song(cfg.song.progression);
-    $("song-title").textContent = cfg.song.title;
-    renderGuide(); renderSong(); renderTitles();
+    if (!cfg.left_hand || !cfg.right_hand || !cfg.songs?.length) throw new Error("sound_map.json is missing left_hand / right_hand / songs.");
+    for (const role of ["chord", "fx"] as Role[]) roles[role] = { stab: new Stabilizer(STABLE_FRAMES, cfg.min_confidence ?? 0.5, INSTANT_CONF), lastSeen: 0, pred: null };
+    trigger = new GestureTrigger(HOLD_MS, RELEASE_MS, cfg.min_confidence ?? 0.5);
+    song = cfg.songs[0];
+    $("song-title").textContent = song.title;
+    lesson = new Lesson(song.notes);
+    const row = (g: string, v: string) => `<li><span class="guide-g">${gestureIcon(g, "gi guide-icon")}${nice(g)}</span><span>${v}</span></li>`;
+    $("guide-chord").innerHTML = Object.entries(cfg.left_hand)
+      .map(([g, c]) => row(g, CHORD_DEGREE[c] == null ? c : `chord ${c} · note ${SCALE[CHORD_DEGREE[c]]}`)).join("");
+    $("guide-fx").innerHTML = Object.entries(cfg.right_hand).map(([g, a]) => row(g, a)).join("");
+    renderFx();
 
-    setStatus("Checking the model server...");
-    const health = (await (await fetch("/health", { cache: "no-store" })).json()) as { device: string };
-    setStatus("Loading piano...");
+    setStatus("Checking the model server…");
+    await (await fetch("/health", { cache: "no-store" })).json();
+    setStatus("Loading the piano…");
     await makeSound();
-
-    setStatus("Loading hand detector...");
+    setStatus("Loading the hand detector…");
     const fileset = await FilesetResolver.forVisionTasks(WASM_URL);
     const make = (delegate: "GPU" | "CPU") =>
       HandLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: MODEL_URL, delegate }, runningMode: "VIDEO", numHands: 2, minHandDetectionConfidence: 0.5 });
-    try { landmarker = await make("GPU"); detector = "GPU"; }
-    catch (e) { console.warn("GPU hand detector unavailable, using CPU:", e); landmarker = await make("CPU"); detector = "CPU"; }
+    try { landmarker = await make("GPU"); }
+    catch (e) { console.warn("GPU hand detector unavailable, using CPU:", e); landmarker = await make("CPU"); }
 
-    setStatus("Starting camera...");
-    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: "user" }, audio: false });
+    setStatus("Starting the camera…");
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" }, audio: false });
     await video.play();
     overlay.width = video.videoWidth;
     overlay.height = video.videoHeight;
-    $("start-card").classList.add("hidden");
-    setStatus(`Ready. Model on ${health.device}. Left hand picks the chord; right hand changes how it sounds (it makes no sound itself).`);
+
     running = true;
+    document.body.classList.replace("is-idle", "is-live");
+    $("hud").inert = false;
+    $("intro").inert = true;
+    renderDock(); // the tab can't change before this: the controls are inert until the camera runs
     loop();
   } catch (e) {
     console.error(e);
@@ -296,16 +557,41 @@ async function start() {
   }
 }
 
+// ---------- wiring ----------
 $("start").addEventListener("click", start);
-$("song-toggle").addEventListener("change", () => { song?.reset(); if (song) renderSong(); });
-$("mode").addEventListener("change", () => { if (cfg) { renderTitles(); setEffect(null); } for (const r of Object.values(roles)) r.stab.release(); });
+document.querySelectorAll<HTMLButtonElement>("#modes [role=tab]").forEach((t) => t.addEventListener("click", () => setMode(t.dataset.mode as AppMode)));
+document.querySelectorAll<HTMLButtonElement>("#hands [role=radio]").forEach((o) => o.addEventListener("click", () => setHands(o.dataset.hands as Mode)));
+arrowNav($("modes"), (b) => setMode(b.dataset.mode as AppMode));
+arrowNav($("hands"), (b) => setHands(b.dataset.hands as Mode));
+
+const guide = $<HTMLDialogElement>("guide");
+$("open-guide").addEventListener("click", () => guide.showModal());
+guide.addEventListener("click", (e) => {
+  if (e.target === guide || (e.target as HTMLElement).closest("[data-close]")) guide.close();
+});
+const done = $<HTMLDialogElement>("celebrate");
+$("again").addEventListener("click", () => { restartSong(); done.close(); });
+$("free-play").addEventListener("click", () => { done.close(); restartSong(); setMode("chords"); });
+$("restart").addEventListener("click", restartSong);
+
+// demo shortcuts: 1 2 3 switch tabs, R start the song over, H help
+addEventListener("keydown", (e) => {
+  if (!running || e.metaKey || e.ctrlKey || e.altKey || document.querySelector("dialog[open]")) return;
+  const k = e.key.toLowerCase();
+  if (k === "1") setMode("chords");
+  else if (k === "2") setMode("notes");
+  else if (k === "3") setMode("learn");
+  else if (k === "h" || k === "?") guide.showModal();
+  else if (appMode === "learn" && k === "r") $("restart").click();
+});
+
 $("test-sound").addEventListener("click", async () => {
   try {
     await Tone.start();
     if (!player) await makeSound();
     player!.triggerAttackRelease(["C2", "C3", "E3", "G3"], "2n", Tone.now(), 0.9);
-    setStatus(`Test chord sent. Audio is ${Tone.getContext().state}. If you hear nothing: check the Mac volume, that this tab isn't muted, and the output device.`);
+    $("sound-msg").textContent = `Sent. Audio is ${Tone.getContext().state}. If you hear nothing, check the volume and that this tab isn't muted.`;
   } catch (e) {
-    setStatus(`Audio problem: ${(e as Error).message}`, true);
+    $("sound-msg").textContent = `Audio problem: ${(e as Error).message}`;
   }
 });

@@ -19,7 +19,7 @@ Both model pages have a model card (what it is, how it was trained, results, lim
 
 ## 1. What we are building
 
-A webcam app that turns hand gestures into piano chords. You hold a pose (fist, peace sign, open palm...) in front of the camera, and the pose decides which chord plays. There is also a "song mode" that shows which gesture to make next, so you can play a simple song.
+A webcam app that turns hand gestures into piano chords. You hold a pose (fist, peace sign, open palm...) in front of the camera, and the pose decides which chord plays. There are three modes: chords, single notes, and "Learn a song", which shows which gesture to make next so you can play Twinkle, Twinkle, Little Star.
 
 The idea is inspired by Eric Wei's [Gesture Synth](https://github.com/ericwei97-cloud/gesture-synth). His app recognises gestures with hand-written rules (for example, "3 fingers up = chord III"). **Our difference: the gesture is recognised by a neural network that we fine-tuned ourselves.** That model is the AI part of the project.
 
@@ -138,7 +138,7 @@ When the model is wrong, it is usually unsure. On 180 held-out test photos, crop
 - If the chord hand shows a pose that is not a chord, that is a **rest** and the sound stops, so no old chord hangs on. If only **one hand** is in view it is always the chord hand (effects need the second hand).
 - A **mode switch** offers "one hand: chords only".
 - **Left and right fix themselves:** the page first guesses by screen position (the hand on the left of the mirrored picture is the chord hand). Chord gestures and effect gestures never overlap, so if the chord hand shows an effect gesture while the other hand shows a chord gesture, the page swaps the two. Either hand can therefore be the chord hand.
-- **Song mode:** *Someone Like You* as four chords, `one -> palm -> fist -> four` (C - G - Am - F), repeated. The page highlights the next gesture for the left hand to show. (The popular song is for class demonstration only. We do not publish lyrics or sheet music.)
+- **Learn a song:** *Twinkle, Twinkle, Little Star* (traditional, public domain), 42 notes. The same chord-hand gestures that pick chords play single melody notes (C D E F G A B = 1 finger, 2 fingers, 3 fingers, 4 fingers, open palm, fist, OK sign). It is played as chords: a bar at the bottom shows the next chord and a picture of its gesture. A chord plays only when you hold its gesture for 0.4 s, and only once; to repeat it you relax your hand and show it again. The app never plays the song by itself, and wrong gestures are silent. There are also free-play **Chords** and **Notes** modes.
 - Two hands needed **no retraining**: the model names a gesture and does not care which hand it sees. Which hand is which is first guessed from where the hands are on screen, then corrected from the poses (see above).
 
 ## 8. What is in the repo

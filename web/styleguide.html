@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gesture Music Styleguide</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400&display=swap">
+  <link rel="stylesheet" href="/src/style.css">
+  <style>
+    .sg { display: grid; gap: var(--space-6); padding-block: var(--space-10); }
+    .sg h2 { font: 600 var(--text-title) var(--font-ui); margin-bottom: var(--space-4); }
+    .row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+    .sw { width: 120px; border-radius: var(--radius-md); overflow: hidden; background: #fff; box-shadow: var(--shadow-sm); font-size: var(--text-xs); }
+    .sw i { display: block; height: 56px; }
+    .sw span { display: block; padding: 6px 8px; color: var(--ink-800); }
+    .sw code { color: var(--color-muted); }
+    .notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3); }
+  </style>
+</head>
+<body>
+  <div class="sky" aria-hidden="true"><span class="cloud c1"></span><span class="cloud c2"></span><span class="cloud c3"></span></div>
+  <main class="container sg">
+    <header>
+      <p class="k">Design system</p>
+      <h1 class="display">Sky &amp; glass</h1>
+      <p class="lede" style="margin-inline:0">Every component used on the Gesture Music page. Source: <code>src/tokens.css</code>, <code>src/style.css</code>, rules in <code>DESIGN.md</code>.</p>
+    </header>
+
+    <section class="card glass">
+      <h2>Colour</h2>
+      <div class="row" id="swatches"></div>
+    </section>
+
+    <section class="card glass">
+      <h2>Type</h2>
+      <p class="display" style="font-size:3rem">Display serif, Newsreader 400</p>
+      <p class="card-title">Title, Inter 600 · 22px</p>
+      <p>Body, Inter 400 · 15px. Short sentences, plain words.</p>
+      <p class="muted">Muted, Inter 400 · 13px</p>
+      <p class="k">Label, Inter 600 caps · 12px</p>
+    </section>
+
+    <section class="card glass">
+      <h2>Buttons</h2>
+      <div class="row">
+        <button class="btn btn-primary">Continue</button>
+        <button class="btn btn-primary" disabled>Continue</button>
+        <button class="btn btn-secondary">Test sound</button>
+        <a class="btn btn-cta" href="#">Start playing</a>
+        <a class="btn btn-hero" href="#">Try it now</a>
+      </div>
+    </section>
+
+    <section class="card glass">
+      <h2>Fields and tags</h2>
+      <div class="row" style="max-width:520px">
+        <input class="input" placeholder="Your email">
+        <select><option>Two hands: left = chords, right = effects</option></select>
+        <label class="check"><input type="checkbox" checked><span>on</span></label>
+        <span class="tag">tag</span><span class="spinner" role="status" aria-label="Loading"></span>
+      </div>
+    </section>
+
+    <section class="card glass">
+      <h2>Instrument parts</h2>
+      <div class="seg glass" role="tablist" style="--n:3;--i:2;max-width:420px;margin-bottom:var(--space-6)">
+        <span class="seg-thumb"></span>
+        <button role="tab" aria-selected="false">Chords</button><button role="tab" aria-selected="false">Notes</button><button role="tab" aria-selected="true">Learn a song</button>
+      </div>
+      <ul class="keys" style="max-width:720px;margin-bottom:var(--space-6)">
+        <li class="key" style="--c:var(--deg-0)"><span class="key-main">C</span><span class="key-gesture">1 finger</span></li>
+        <li class="key is-target" style="--c:var(--deg-1)"><span class="key-main">D</span><span class="key-gesture">2 fingers · target</span></li>
+        <li class="key is-active" style="--c:var(--deg-2)"><span class="key-main">E</span><span class="key-gesture">3 fingers · playing</span></li>
+        <li class="key" style="--c:var(--deg-3)"><span class="key-main">F</span><span class="key-gesture">4 fingers</span></li>
+        <li class="key" style="--c:var(--deg-4)"><span class="key-main">G</span><span class="key-gesture">open palm</span></li>
+        <li class="key" style="--c:var(--deg-5)"><span class="key-main">A</span><span class="key-gesture">fist</span></li>
+        <li class="key" style="--c:var(--deg-6)"><span class="key-main">B</span><span class="key-gesture">OK sign</span></li>
+      </ul>
+      <ol class="track" style="margin-bottom:var(--space-6)">
+        <li class="tk is-done" style="--c:var(--deg-0)"><span class="tk-note">C</span><span class="tk-lyric">Twin</span></li>
+        <li class="tk is-done" style="--c:var(--deg-0)"><span class="tk-note">C</span><span class="tk-lyric">kle</span></li>
+        <li class="tk is-current" style="--c:var(--deg-4)"><span class="tk-note">G</span><span class="tk-lyric">twin</span></li>
+        <li class="tk" style="--c:var(--deg-4)"><span class="tk-note">G</span><span class="tk-lyric">kle</span></li>
+        <li class="tk is-long" style="--c:var(--deg-4)"><span class="tk-note">G</span><span class="tk-lyric">star</span></li>
+      </ol>
+      <div class="readout glass" style="display:inline-grid"><span class="readout-label k">Next · twin</span><span class="readout-main">G</span><span class="readout-sub">open palm</span></div>
+    </section>
+
+    <section class="card glass">
+      <h2>Sticky notes</h2>
+      <div class="notes">
+        <div class="note"><span class="k">Yellow</span><div class="chord-circle">C</div></div>
+        <div class="note note-pink"><span class="k">Pink</span></div>
+        <div class="note note-green"><span class="k">Green</span></div>
+        <div class="note note-lilac"><span class="k">Lilac</span></div>
+        <div class="note note-blue"><span class="k">Blue</span></div>
+      </div>
+    </section>
+
+    <section style="display:grid;place-items:center;padding-top:var(--space-8)">
+      <div class="dialog glass">
+        <span class="app-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 18.5a3 3 0 1 1-2-2.83V5.6a1 1 0 0 1 .76-.97l10-2.5A1 1 0 0 1 19 3.1v12.4a3 3 0 1 1-2-2.83V7.28l-8 2v9.22Z"/></svg></span>
+        <h2>Dialog</h2>
+        <p>Glass card, app icon on the top edge, one blue action.</p>
+        <button class="btn btn-primary btn-block">Continue</button>
+        <p class="fine">Fine print sits under the action.</p>
+      </div>
+    </section>
+  </main>
+  <script type="module">
+    const names = ["--sky-300","--sky-200","--sky-100","--blue-500","--blue-300","--ink-900","--ink-800","--ink-600","--ink-400","--note-yellow-soft","--note-pink-soft","--note-green-soft","--note-lilac-soft","--note-blue-soft"];
+    const cs = getComputedStyle(document.documentElement);
+    document.getElementById("swatches").innerHTML = names.map(n => `<div class="sw"><i style="background:var(${n})"></i><span>${n.slice(2)}<br><code>${cs.getPropertyValue(n).trim()}</code></span></div>`).join("");
+  </script>
+</body>
+</html>

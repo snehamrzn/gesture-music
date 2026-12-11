@@ -98,23 +98,118 @@ export class Stabilizer {
   }
 }
 
-/** Guided song: a looping list of gestures to show, in order. */
-export class Song {
+export const ROMAN = ["I", "ii", "iii", "IV", "V", "vi", "vii°"] as const;
+export const SOLFEGE = ["do", "re", "mi", "fa", "sol", "la", "ti"] as const;
+
+/** A single melody note for a scale degree, around middle C (C4). */
+export function melodyNote(degree: number, octaveShift = 0): string {
+  return `${SCALE[degree]}${4 + octaveShift}`;
+}
+/** "G" -> 4. Throws on anything that is not a note of C major. */
+export function degreeOfNote(note: string): number {
+  const i = (SCALE as readonly string[]).indexOf(note.trim().toUpperCase());
+  if (i < 0) throw new Error(`"${note}" is not a note of C major`);
+  return i;
+}
+/** The chord-hand gesture that selects this scale degree (the same gestures pick chords and melody notes). */
+export function gestureForDegree(leftHand: Record<string, string>, degree: number): string | undefined {
+  return Object.keys(leftHand).find((g) => CHORD_DEGREE[leftHand[g]] === degree);
+}
+
+export type PressResult = "hit" | "miss" | "done";
+/** Guided melody: the player shows the gesture for each note in order. Wrong notes are counted, never skipped. */
+export class Lesson {
   index = 0;
-  laps = 0;
-  constructor(readonly progression: string[]) {}
-  get target(): string {
-    return this.progression[this.index];
+  misses = 0;
+  startedAt: number | null = null;
+  finishedAt: number | null = null;
+  readonly degrees: number[];
+  constructor(readonly notes: string[]) {
+    if (!notes.length) throw new Error("A lesson needs at least one note");
+    this.degrees = notes.map(degreeOfNote);
   }
-  advance(label: string): boolean {
-    if (label !== this.target) return false;
-    this.index = (this.index + 1) % this.progression.length;
-    if (this.index === 0) this.laps++;
-    return true;
+  get done(): boolean {
+    return this.index >= this.degrees.length;
+  }
+  /** Scale degree to play next, or null when the song is finished. */
+  get target(): number | null {
+    return this.done ? null : this.degrees[this.index];
+  }
+  get progress(): number {
+    return this.index / this.degrees.length;
+  }
+  press(degree: number, now = 0): PressResult {
+    if (this.done) return "done";
+    if (degree !== this.target) {
+      this.misses++;
+      return "miss";
+    }
+    this.startedAt ??= now;
+    this.index++;
+    if (!this.done) return "hit";
+    this.finishedAt = now;
+    return "done";
   }
   reset(): void {
     this.index = 0;
-    this.laps = 0;
+    this.misses = 0;
+    this.startedAt = this.finishedAt = null;
+  }
+}
+
+/**
+ * Song tab: a chord plays only on purpose. A pose must be held for `holdMs` before it fires, and after it fires
+ * nothing fires again until the hand "lets go": no pose (hand lowered or out of view) or a different pose for at
+ * least `releaseMs`. So a hand that just appears, a relaxed hand, or a pose held a long time never plays by itself,
+ * and a repeated chord (C C) is played by showing the pose, relaxing, and showing it again.
+ */
+export type TriggerPhase = "none" | "holding" | "fired" | "locked";
+export interface TriggerState {
+  phase: TriggerPhase;
+  label: string | null;
+  /** 0..1, how far the hold is (1 once fired / while locked on the same pose) */
+  progress: number;
+}
+export class GestureTrigger {
+  private current: string | null = null; // the pose seen now (null = no hand or not sure)
+  private since = 0; // when `current` started
+  private locked: string | null = null; // the pose that last fired; must be let go before anything fires again
+  constructor(
+    readonly holdMs = 400,
+    readonly releaseMs = 250,
+    readonly minConfidence = 0.5,
+  ) {}
+
+  private track(label: string | null, now: number) {
+    // the pose that was showing has been different from the fired one long enough: unlocked
+    if (this.locked !== null && this.current !== this.locked && now - this.since >= this.releaseMs) this.locked = null;
+    if (label !== this.current) {
+      this.current = label;
+      this.since = now;
+    }
+  }
+
+  /** The hand is gone. `at` is when it was last seen. */
+  lost(at: number): TriggerState {
+    this.track(null, at);
+    return { phase: "none", label: null, progress: 0 };
+  }
+
+  /** The model's answer for the playing hand at time `now`. */
+  see(label: string | null, confidence: number, now: number): TriggerState {
+    const l = label != null && confidence >= this.minConfidence ? label : null;
+    this.track(l, now);
+    if (l === null) return { phase: "none", label: null, progress: 0 };
+    if (this.locked !== null) return { phase: "locked", label: l, progress: l === this.locked ? 1 : 0 };
+    const progress = Math.min(1, (now - this.since) / this.holdMs);
+    if (progress < 1) return { phase: "holding", label: l, progress };
+    this.locked = l;
+    return { phase: "fired", label: l, progress: 1 };
+  }
+
+  reset(): void {
+    this.current = this.locked = null;
+    this.since = 0;
   }
 }
 

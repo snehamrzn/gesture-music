@@ -3,7 +3,7 @@ export interface SoundMap {
   min_confidence: number;
   instrument: string;
   key: string;
-  song: { title: string; progression: string[] };
+  songs: Song[];
   left_hand: Record<string, string>;
   right_hand: Record<string, string>;
   unassigned?: string[];
@@ -14,4 +14,15 @@ export interface Prediction {
   label: string;
   confidence: number;
   top3: { label: string; confidence: number }[];
+}
+
+/** A melody to learn. `notes`, `beats` and `lyrics` line up one entry per note. */
+export interface Song {
+  id: string;
+  title: string;
+  credit?: string;
+  bpm: number;
+  notes: string[];
+  beats: number[];
+  lyrics: string[];
 }

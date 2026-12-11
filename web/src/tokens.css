@@ -1,0 +1,100 @@
+/* Gesture Music design tokens.
+   Direction: "Sky & glass", modelled on the Craft web onboarding flow on Mobbin
+   (https://mobbin.com/flows/f557c5ed-daef-4885-be06-ef0d3aa233e1): a pale sky gradient,
+   soft clouds, frosted-glass cards, a calm serif headline, one clear blue action colour and
+   pastel "sticky note" accents. Colours were sampled from those screens. No Craft logo,
+   artwork, illustrations or fonts are used. See ../DESIGN.md for how to use each token. */
+:root {
+  /* ---- palette (raw values; prefer the semantic tokens below in components) ---- */
+  --sky-50: #f3f9fc;
+  --sky-100: #e8f3f7;
+  --sky-200: #bee2f2;
+  --sky-300: #9ed4ee;
+  --sky-400: #6fbde6;
+
+  --blue-500: #0088fe;   /* primary action */
+  --blue-600: #0072d6;   /* primary hover */
+  --blue-300: #92c5fc;   /* primary disabled */
+  --blue-100: #dceefd;
+
+  --ink-900: #0b0d12;    /* black pill CTA, strongest text */
+  --ink-800: #26333b;    /* headings */
+  --ink-600: #4c5a64;    /* body on glass */
+  --ink-400: #7d8b95;    /* hints, placeholders */
+  --ink-200: #c9d6de;
+
+  /* sticky-note pastels: [strong edge, soft fill] */
+  --note-yellow: #f4cf4f;  --note-yellow-soft: #fff4c4;
+  --note-pink: #ef7fb0;    --note-pink-soft: #fde6f0;
+  --note-green: #7fc79a;   --note-green-soft: #e6f4ea;
+  --note-lilac: #9a8cff;   --note-lilac-soft: #ecebff;
+  --note-blue: #5fb2ee;    --note-blue-soft: #e1f0fb;
+
+  /* ---- semantic tokens ---- */
+  --color-sky-top: var(--sky-300);
+  --color-sky-mid: var(--sky-200);
+  --color-sky-bottom: var(--sky-100);
+  --color-text: var(--ink-800);
+  --color-text-body: var(--ink-600);
+  --color-muted: var(--ink-400);
+  --color-primary: var(--blue-500);
+  --color-primary-hover: var(--blue-600);
+  --color-primary-disabled: var(--blue-300);
+  --color-primary-text: #fff;
+  --color-cta: var(--ink-900);
+  --color-danger: #c2410c;
+  --color-focus: var(--blue-500);
+
+  /* glass surfaces */
+  --glass-bg: rgba(232, 244, 251, 0.62);
+  --glass-bg-strong: rgba(243, 249, 253, 0.82);
+  --glass-border: rgba(255, 255, 255, 0.75);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --glass-blur: saturate(160%) blur(22px);
+  --field-bg: rgba(190, 216, 233, 0.42);
+  --field-bg-hover: rgba(190, 216, 233, 0.6);
+  --field-border: rgba(255, 255, 255, 0.55);
+
+  /* roles in the app: the chord hand and the effects hand */
+  --role-chord: var(--blue-500);   --role-chord-soft: var(--note-blue-soft);
+  --role-fx: var(--note-pink);     --role-fx-soft: var(--note-pink-soft);
+
+  /* ---- type ---- */
+  --font-display: "Newsreader", "Iowan Old Style", Georgia, serif;
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --text-display: clamp(2.5rem, 1.5rem + 4.2vw, 4.5rem); /* hero, serif 400 */
+  --text-title: 1.375rem;   /* card / dialog title, Inter 600 */
+  --text-lg: 1.125rem;
+  --text-body: 0.9375rem;   /* 15px, Craft's UI runs small and tight */
+  --text-sm: 0.8125rem;
+  --text-xs: 0.75rem;
+  --tracking-tight: -0.02em;
+
+  /* ---- space (4px grid) ---- */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
+
+  /* ---- shape ---- */
+  --radius-sm: 8px;     /* fields and in-card buttons */
+  --radius-md: 12px;    /* app icon, chips in lists */
+  --radius-lg: 20px;    /* video frame */
+  --radius-xl: 28px;    /* glass cards and dialogs */
+  --radius-pill: 999px; /* nav bar, marketing CTAs, tags */
+
+  /* ---- elevation (blue-tinted, never grey) ---- */
+  --shadow-sm: 0 1px 2px rgba(38, 80, 110, 0.08);
+  --shadow-md: 0 2px 6px rgba(38, 80, 110, 0.06), 0 12px 32px rgba(38, 80, 110, 0.12);
+  --shadow-lg: 0 4px 10px rgba(38, 80, 110, 0.08), 0 24px 60px rgba(38, 80, 110, 0.18);
+
+  /* one colour per scale degree (C D E F G A B): keys, song track and the sound wave */
+  --deg-0: #4aa8ee; --deg-1: #9a8cff; --deg-2: #ef7fb0; --deg-3: #f2c440;
+  --deg-4: #5cc08a; --deg-5: #ff9a62; --deg-6: #4cc6be;
+
+  /* ---- motion (curves from the design skill: ease-out to enter, ease-in-out to move) ---- */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);          /* ease-out-quint */
+  --ease-in-out: cubic-bezier(0.645, 0.045, 0.355, 1); /* ease-in-out-cubic */
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);    /* small overshoot, only for "pop" feedback */
+  --dur-fast: 140ms; --dur-base: 220ms; --dur-slow: 320ms;
+
+  --container: 1180px;
+}

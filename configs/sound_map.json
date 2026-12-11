@@ -1,17 +1,19 @@
 {
-  "_note": "DRAFT, team to confirm. Piano chords in C major. Left hand picks the chord (the only hand that makes sound). Right hand = effects: changes the chord live while its gesture is shown, and makes no sound by itself. Dataset has 18 classes (no no_gesture); silence also when MediaPipe finds no hand or confidence is low.",
+  "_note": "DRAFT, team to confirm. Piano chords in C major. Left hand picks the chord (the only hand that makes sound). Right hand = effects (octave also works in Notes mode): changes the chord live while its gesture is shown, and makes no sound by itself. Dataset has 18 classes (no no_gesture); silence also when MediaPipe finds no hand or confidence is low. Modes: Chords (left hand = chord), Notes (left hand = one melody note, same gestures: C D E F G A B), Learn a song (guided melody).",
   "min_confidence": 0.5,
   "instrument": "piano",
   "key": "C",
-  "song": {
-    "title": "Someone Like You (Adele), simplified, played in C",
-    "progression": [
-      "one",
-      "palm",
-      "fist",
-      "four"
-    ]
-  },
+  "songs": [
+    {
+      "id": "twinkle",
+      "title": "Twinkle, Twinkle, Little Star",
+      "credit": "Traditional, public domain",
+      "bpm": 92,
+      "notes": ["C", "C", "G", "G", "A", "A", "G", "F", "F", "E", "E", "D", "D", "C", "G", "G", "F", "F", "E", "E", "D", "G", "G", "F", "F", "E", "E", "D", "C", "C", "G", "G", "A", "A", "G", "F", "F", "E", "E", "D", "D", "C"],
+      "beats": [1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2],
+      "lyrics": ["Twin", "kle", "twin", "kle", "lit", "tle", "star", "How", "I", "won", "der", "what", "you", "are", "Up", "a", "bove", "the", "world", "so", "high", "Like", "a", "dia", "mond", "in", "the", "sky", "Twin", "kle", "twin", "kle", "lit", "tle", "star", "How", "I", "won", "der", "what", "you", "are"]
+    }
+  ],
   "left_hand": {
     "one": "C",
     "two_up": "Dm",
