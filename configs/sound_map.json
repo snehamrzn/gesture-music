@@ -30,12 +30,11 @@
     "peace": "arpeggio",
     "stop": "silence",
     "mute": "silence",
-    "call": "reset"
+    "call": "reset",
+    "peace_inverted": "arpeggio",
+    "stop_inverted": "silence",
+    "two_up_inverted": "octave up",
+    "three2": "add 7th"
   },
-  "unassigned": [
-    "peace_inverted",
-    "stop_inverted",
-    "three2",
-    "two_up_inverted"
-  ]
+  "unassigned": []
 }
