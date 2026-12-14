@@ -22,6 +22,14 @@ export interface Song {
   title: string;
   credit?: string;
   bpm: number;
+  /** How long each chord rings in the Song tab (Tone.js time, e.g. "2n", "1m"). Default "2n". */
+  sustain?: string;
+  /** Seconds between the notes of a strummed chord; 0 = all at once. Default 0. */
+  strum?: number;
+  /** Semitones to shift what you hear (the chords are still shown in C). Perfect: -4 = the original key, A flat. */
+  transpose?: number;
+  /** "arp68": a rolling 6/8 broken-chord pattern that keeps going until the next chord (like the record). */
+  pattern?: "arp68";
   notes: string[];
   beats: number[];
   lyrics: string[];

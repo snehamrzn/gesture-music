@@ -84,8 +84,10 @@
         </div>
         <div class="songbar-main">
           <div class="songbar-head">
-            <span class="song-title" id="song-title"></span>
+            <select class="song-title" id="song-title" aria-label="Song"></select>
             <span class="song-count" id="song-count"></span>
+            <span class="beats" id="beats" aria-live="off"></span>
+            <button class="btn-listen" id="listen" type="button" title="Hear the song with the right timing (L)">▶ Listen</button>
             <button class="icon-btn songbar-restart" id="restart" type="button" aria-label="Start the song over" title="Start over (R)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></button>
           </div>
           <ol class="track" id="track" aria-label="Next chords"></ol>
@@ -106,7 +108,7 @@
       <dl class="modes-help">
         <dt>Chords</dt><dd>Each gesture plays a piano chord.</dd>
         <dt>Notes</dt><dd>The same gestures play single notes, C to B.</dd>
-        <dt>Song</dt><dd>Our demo song, <em>Twinkle, Twinkle, Little Star</em>. The bar at the bottom shows the next chord and its gesture. <b>Hold</b> the gesture until the box on your hand fills up to play it. The app never plays by itself, and a wrong gesture makes no sound. To play the same chord twice, relax your hand (or lower it) and show it again.</dd>
+        <dt>Song</dt><dd>Pick a song in the song bar: <em>Twinkle, Twinkle, Little Star</em> or <em>Perfect</em> (main part, slow). Not sure when to change? Press <b>▶ Listen</b> first, and watch the dots: when the last one turns red, show the next gesture. The bar at the bottom shows the next chord and its gesture. <b>Hold</b> the gesture until the box on your hand fills up to play it. The app never plays by itself, and a wrong gesture makes no sound. To play the same chord twice, relax your hand (or lower it) and show it again.</dd>
       </dl>
     </section>
     <section>
@@ -127,6 +129,8 @@
       Inspired by Eric Wei's <a href="https://github.com/ericwei97-cloud/gesture-synth">Gesture Synth</a>.
       Gesture model fine-tuned on a sample of <a href="https://github.com/hukenovs/hagrid">HaGRID</a> (Kapitanov et al., WACV 2024, CC BY-SA 4.0).
       Hand detection by MediaPipe. Sound by Tone.js with Salamander Grand Piano samples (A. Holm, CC BY 3.0).
+      Songs: <em>Twinkle, Twinkle, Little Star</em> (traditional, public domain).
+      <em>Perfect</em> written by Ed Sheeran (2017); only its chord progression is used here, simplified and moved to C, with no lyrics or recording, for a class demo.
       Visual style modelled on the Craft web onboarding flow (via Mobbin); no Craft logo, artwork or fonts are used.
       Class project for DPS970, not a production instrument.
     </footer>

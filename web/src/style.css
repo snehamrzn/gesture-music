@@ -268,8 +268,16 @@ select, .input {
 
 .songbar-main { min-width: 0; padding-left: var(--space-5); box-shadow: -1px 0 0 rgba(38, 51, 59, .1); }
 .songbar-head { display: flex; align-items: center; gap: var(--space-2); height: 28px; margin-bottom: var(--space-2); }
+.song-title { appearance: none; border: 1px solid rgba(38, 51, 59, .18); background: rgba(255, 255, 255, .7) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%2326333b' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 8px center / 12px; font-family: inherit; cursor: pointer; padding: 4px 28px 4px 10px; border-radius: 999px; max-width: 60%; }
+.song-title:focus-visible { outline: 2px solid var(--color-primary); }
 .song-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-sm); font-weight: 600; color: var(--ink-800); }
 .song-count { margin-right: auto; font-size: var(--text-sm); color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.beats { display: inline-flex; gap: 4px; }
+.beats i { width: 8px; height: 8px; border-radius: 50%; background: rgba(38, 51, 59, .15); transition: background-color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-out); }
+.beats i.on { background: var(--color-primary); transform: scale(1.25); }
+.beats i.now { background: #e5484d; transform: scale(1.4); }
+.btn-listen { border: 1px solid rgba(38, 51, 59, .18); background: rgba(255, 255, 255, .7); color: var(--ink-800); font: inherit; font-size: var(--text-sm); font-weight: 600; padding: 4px 12px; border-radius: 999px; cursor: pointer; }
+.btn-listen.is-on { background: var(--color-primary); color: #fff; border-color: transparent; }
 .songbar-restart { position: relative; width: 32px; height: 32px; color: var(--ink-600); }
 .songbar-restart::after { content: ""; position: absolute; inset: -6px; } /* 44px hit area */
 @media (hover: hover) { .songbar-restart:hover { background: rgba(255, 255, 255, .7); color: var(--ink-900); } }
@@ -279,10 +287,10 @@ select, .input {
 
 /* the chords: the one just played, the current one, then what is coming (fading out to the right) */
 .track { display: flex; gap: 6px; margin: 0; padding: 3px; list-style: none; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, #000 78%, transparent); mask-image: linear-gradient(90deg, #000 78%, transparent); }
-.tk { --c: var(--deg-0); flex: none; display: grid; justify-items: center; align-content: center; width: 60px; height: 74px; border-radius: 14px; background: rgba(255, 255, 255, .5); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .8); }
+.tk { --c: var(--deg-0); flex: none; display: grid; justify-items: center; align-content: center; min-width: 60px; padding: 0 10px; box-sizing: border-box; height: 74px; border-radius: 14px; background: rgba(255, 255, 255, .5); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .8); }
 .tk-icon { width: 22px; height: 22px; color: var(--c); }
 .tk-note { font: 400 1.75rem/1 var(--font-display); color: var(--ink-900); letter-spacing: -.02em; }
-.tk-lyric { margin-top: 2px; font-size: 11px; color: var(--ink-600); }
+.tk-lyric { margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--ink-800); white-space: nowrap; }
 .tk.is-done { opacity: .4; }
 .tk.is-current { background: #fff; box-shadow: 0 0 0 2px var(--color-primary), 0 6px 14px rgba(0, 136, 254, .18); }
 .tk.is-current .tk-note { color: var(--color-primary); }

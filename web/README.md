@@ -33,7 +33,9 @@ One screen, one job: three tabs on top, one card in the middle that says what is
 The second hand (effects: octave, 7th, arpeggio, mute) is off by default; switch **2 hands** on at the top right. A pad of effect gestures then appears next to the keyboard and lights up the effect that is on.
 The box around your hand on the video shows what the model sees, e.g. "fist 92%".
 
-Demo shortcuts: `1` `2` `3` switch tabs, `R` start the song over, `H` help.
+Demo shortcuts: `1` `2` `3` switch tabs, `R` start the song over, `L` listen to the song, `H` help.
+
+Not sure when to change chord? Press **▶ Listen** to hear the song played with the right timing first. When you play a chord yourself, dots count its beats; when the last dot turns red, show the next gesture.
 Songs live in `configs/sound_map.json` under `songs` (notes, beats and lyrics line up one per note).
 
 ## Commands

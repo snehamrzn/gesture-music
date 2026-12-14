@@ -104,18 +104,23 @@ const pop = (el: Element | null) => anim(el, [{ transform: "scale(.86)", opacity
 // ---------- sound ----------
 async function makeSound() {
   await Tone.start();
+  // limiter stops chords from distorting; a small, short room makes the piano sound less dry
+  const limiter = new Tone.Limiter(-3).toDestination();
+  const room = new Tone.Reverb({ decay: 1.8, wet: 0.18 }).connect(limiter);
+  const out = new Tone.Filter(9000, "lowpass").connect(room);
   Tone.getContext().lookAhead = 0; // Tone waits 100 ms by default before playing; we want it instant
   try {
     const sampler = new Tone.Sampler({
       urls: { A1: "A1.mp3", C2: "C2.mp3", "D#2": "Ds2.mp3", "F#2": "Fs2.mp3", A2: "A2.mp3", C3: "C3.mp3", "D#3": "Ds3.mp3", "F#3": "Fs3.mp3", A3: "A3.mp3", C4: "C4.mp3", "D#4": "Ds4.mp3", "F#4": "Fs4.mp3", A4: "A4.mp3", C5: "C5.mp3" },
       baseUrl: PIANO_URL,
-      release: 1.2,
-    }).toDestination();
+      release: 1.6,
+      volume: -8, // headroom: 4 notes at once used to clip and sound harsh
+    }).connect(out);
     await Promise.race([Tone.loaded(), new Promise((_, reject) => setTimeout(() => reject(new Error("piano samples timed out")), 15000))]);
     player = sampler as unknown as Player;
   } catch (e) {
     console.warn("Piano samples unavailable, using a synth instead:", e);
-    player = new Tone.PolySynth(Tone.Synth, { envelope: { attack: 0.02, release: 1 } }).toDestination() as unknown as Player;
+    player = new Tone.PolySynth(Tone.Synth, { volume: -10, envelope: { attack: 0.02, release: 1 } }).connect(out) as unknown as Player;
   }
 }
 // The effects hand never makes sound by itself. It only changes how the playing hand sounds, live,
@@ -127,6 +132,7 @@ function fxText() {
   return [fx.octave ? `octave ${fx.octave > 0 ? "up" : "down"}` : "", fx.seventh ? "7th" : "", fx.arpeggio ? "arpeggio" : "", fx.mute ? "muted" : ""].filter(Boolean).join(" · ");
 }
 function stopSound() {
+  stopGroove();
   player?.releaseAll();
   state.degree = null;
   setActiveKey(null);
@@ -148,11 +154,58 @@ function playNote(degree: number, velocity = 0.85) {
   if (!player || fx.mute) return;
   player.triggerAttackRelease(melodyNote(degree, appMode === "learn" ? 0 : fx.octave), "2n", Tone.now(), velocity);
 }
+// ---------- song accompaniment ----------
+const GROOVE_LEVEL = 0.1; // loudness of the background pattern, kept low so the chord you play stands out (your chord plays at ~0.65)
+let groove: number | undefined; // the running 6/8 pattern, stopped by the next chord
+function stopGroove() {
+  clearTimeout(groove);
+  groove = undefined;
+}
+const shift = (n: string) => (song?.transpose ? Tone.Frequency(n).transpose(song.transpose).toNote() : n);
+/** Voicing for a ballad: low root, then the triad spread around middle C so it rings clearly. */
+function balladVoicing(degree: number) {
+  const [bass, root, third, fifth] = chordNotes(degree).map((n) => Tone.Frequency(n));
+  return {
+    bass: shift(bass.toNote()),
+    low: shift(root.transpose(0).toNote()),
+    fifth: shift(fifth.toNote()),
+    top: [root.transpose(12), third.transpose(12)].map((f) => shift(f.toNote())),
+  };
+}
+/** "arp68": one bar of 12/8 = 4 dotted beats x 3 eighth notes; keeps looping until the next chord. */
+function playGroove(degree: number, velocity: number) {
+  const v = balladVoicing(degree);
+  const eighth = beatSecs() / 3;
+  // per dotted beat: bass/root, fifth, top note; beat 1 is a bit stronger, the 3rd beat adds the 3rd up high
+  const bar = [v.bass, v.fifth, v.top[0], v.low, v.fifth, v.top[1], v.bass, v.fifth, v.top[0], v.low, v.fifth, v.top[1]];
+  let i = 0;
+  const step = () => {
+    if (!player) return;
+    const n = bar[i % bar.length];
+    const human = 0.9 + Math.random() * 0.1;
+    if (i === 0) {
+      // YOUR chord: the full chord, clearly louder than anything else
+      player.triggerAttackRelease([v.bass, v.low, v.fifth, ...v.top], eighth * 9, Tone.now(), velocity);
+    } else {
+      // soft background pattern underneath, so you can still hear your chord
+      const accent = i % 3 === 0 ? 1 : 0.75;
+      player.triggerAttackRelease(n, eighth * 3, Tone.now(), GROOVE_LEVEL * accent * human);
+    }
+    i++;
+    groove = window.setTimeout(step, eighth * 1000);
+  };
+  step();
+}
 /** Song tab: strum the chord for this step (no hold, so the next gesture starts clean). */
 function strumChord(degree: number, velocity = 0.85) {
   if (!player || fx.mute) return;
+  stopGroove();
   player.releaseAll();
-  player.triggerAttackRelease(chordNotes(degree), "2n", Tone.now(), velocity);
+  if (song.pattern === "arp68") return playGroove(degree, velocity * 0.8);
+  const len = song.sustain ?? "2n";
+  const gap = song.strum ?? 0;
+  const t = Tone.now();
+  chordNotes(degree).map(shift).forEach((n, i) => player!.triggerAttackRelease(n, len, t + i * gap, i === 0 ? velocity * 0.8 : velocity));
 }
 function setEffect(label: string | null) {
   fx = effectFromAction(label ? classifyAction(cfg.right_hand[label]) : null);
@@ -266,12 +319,96 @@ function onSongGesture(label: string, now: number) {
     return;
   }
   flash = { ok: true, until: now + FLASH_MS };
+  if (listening) setListen(false);
+  countBeats(lesson.index);
   strumChord(action.degree);
   setActiveKey(action.degree);
   updateLesson();
-  if (result === "done") setTimeout(celebrate, 700);
+  if (result === "done") {
+    setTimeout(stopGroove, (song.beats.at(-1) ?? 4) * beatSecs() * 1000); // let the last chord ring one bar, then stop
+    setTimeout(celebrate, 700);
+  }
+}
+// ---------- timing help ----------
+// After you play a chord, dots count its beats at the song's tempo. When the last dot
+// lights, it is time for the next chord. Silent on purpose: only the piano makes sound. "Listen" plays the whole song for you with the right timing.
+let beatTimer: number | undefined;
+let listening = false;
+const beatSecs = () => 60 / (song?.bpm || 80);
+function showBeats(total: number, lit: number) {
+  $("beats").innerHTML = Array.from({ length: total }, (_, i) => `<i class="${i < lit ? (i === total - 1 && lit === total ? "now" : "on") : ""}"></i>`).join("");
+}
+function stopBeats() {
+  clearInterval(beatTimer);
+  clearTimeout(beatTimer);
+  beatTimer = undefined;
+  $("beats").innerHTML = "";
+}
+/** Count the beats of the chord just played (step `i`); `onEnd` runs when it is time for the next one. */
+function countBeats(i: number, onEnd?: () => void) {
+  stopBeats();
+  const total = song.beats[i] ?? 1;
+  let n = 1;
+  showBeats(total, 1);
+  beatTimer = window.setInterval(() => {
+    n++;
+    if (n > total) {
+      stopBeats();
+      onEnd?.();
+      return;
+    }
+    showBeats(total, n);
+    if (n === total && !listening && lesson.target != null) $("next-hint").textContent = `Get ready · ${nice(gestureFor(lesson.target) ?? "?")}`;
+  }, beatSecs() * 1000);
+}
+function setListen(on: boolean) {
+  listening = on;
+  $("listen").classList.toggle("is-on", on);
+  $("listen").textContent = on ? "■ Stop" : "▶ Listen";
+}
+/** Play the song for the learner, with the right timing, so they hear when each chord changes. */
+function listen() {
+  if (listening) { setListen(false); restartSong(); return; }
+  if (!player) return;
+  restartSong();
+  setListen(true);
+  const step = () => {
+    if (!listening) return;
+    const target = lesson.target;
+    if (target == null) { setListen(false); stopGroove(); setTimeout(restartSong, 1200); return; }
+    const i = lesson.index;
+    strumChord(target);
+    setActiveKey(target);
+    lesson.press(target);
+    updateLesson();
+    $("next-hint").textContent = "Listening · watch when the chord changes";
+    countBeats(i, step);
+  };
+  // count-in: 4 empty beats ("4, 3, 2, 1") so you know exactly when the first chord, and the singing, starts
+  let left = 4;
+  const countIn = () => {
+    if (!listening) return;
+    if (left === 0) { step(); return; }
+    showBeats(4, 5 - left);
+    $("next-hint").textContent = left === 1 ? "Start singing on the next chord!" : `Get ready · ${left}`;
+    left--;
+    beatTimer = window.setTimeout(countIn, beatSecs() * 1000);
+  };
+  countIn();
+}
+
+/** Switch the Song tab to another song from sound_map.json. */
+function selectSong(i: number, refresh = true) {
+  song = cfg.songs[i];
+  const pick = $<HTMLSelectElement>("song-title");
+  pick.value = String(i);
+  pick.title = song.credit ? `${song.title} · ${song.credit}` : song.title;
+  lesson = new Lesson(song.notes);
+  if (refresh) { setListen(false); restartSong(); }
 }
 function restartSong() {
+  stopBeats();
+  stopGroove();
   lesson.reset();
   trigger.reset();
   hold = { phase: "none", label: null, progress: 0 };
@@ -325,7 +462,9 @@ function setMode(m: AppMode) {
     t.tabIndex = on ? 0 : -1;
     if (on) $("modes").style.setProperty("--i", String(i));
   });
+  stopGroove();
   player?.releaseAll();
+  if (listening) { setListen(false); restartSong(); }
   state.degree = null;
   setEffect(null);
   for (const r of Object.values(roles)) r.stab.release();
@@ -517,9 +656,10 @@ async function start() {
     if (!cfg.left_hand || !cfg.right_hand || !cfg.songs?.length) throw new Error("sound_map.json is missing left_hand / right_hand / songs.");
     for (const role of ["chord", "fx"] as Role[]) roles[role] = { stab: new Stabilizer(STABLE_FRAMES, cfg.min_confidence ?? 0.5, INSTANT_CONF), lastSeen: 0, pred: null };
     trigger = new GestureTrigger(HOLD_MS, RELEASE_MS, cfg.min_confidence ?? 0.5);
-    song = cfg.songs[0];
-    $("song-title").textContent = song.title;
-    lesson = new Lesson(song.notes);
+    const pick = $<HTMLSelectElement>("song-title");
+    pick.innerHTML = cfg.songs.map((s, i) => `<option value="${i}">${i + 1}. ${s.title}</option>`).join("");
+    pick.addEventListener("change", () => selectSong(Number(pick.value)));
+    selectSong(0, false);
     const row = (g: string, v: string) => `<li><span class="guide-g">${gestureIcon(g, "gi guide-icon")}${nice(g)}</span><span>${v}</span></li>`;
     $("guide-chord").innerHTML = Object.entries(cfg.left_hand)
       .map(([g, c]) => row(g, CHORD_DEGREE[c] == null ? c : `chord ${c} · note ${SCALE[CHORD_DEGREE[c]]}`)).join("");
@@ -572,7 +712,8 @@ guide.addEventListener("click", (e) => {
 const done = $<HTMLDialogElement>("celebrate");
 $("again").addEventListener("click", () => { restartSong(); done.close(); });
 $("free-play").addEventListener("click", () => { done.close(); restartSong(); setMode("chords"); });
-$("restart").addEventListener("click", restartSong);
+$("restart").addEventListener("click", () => { setListen(false); restartSong(); });
+$("listen").addEventListener("click", listen);
 
 // demo shortcuts: 1 2 3 switch tabs, R start the song over, H help
 addEventListener("keydown", (e) => {
@@ -583,6 +724,7 @@ addEventListener("keydown", (e) => {
   else if (k === "3") setMode("learn");
   else if (k === "h" || k === "?") guide.showModal();
   else if (appMode === "learn" && k === "r") $("restart").click();
+  else if (appMode === "learn" && k === "l") $("listen").click();
 });
 
 $("test-sound").addEventListener("click", async () => {
